@@ -62,6 +62,169 @@ function addWarning(warnings: string[], message: string) {
   }
 }
 
+function foldLabel(value: string): string {
+  return value
+    .trim()
+    .toLocaleUpperCase("tr-TR")
+    .replace(/İ/g, "I")
+    .replace(/Ş/g, "S")
+    .replace(/Ğ/g, "G")
+    .replace(/Ü/g, "U")
+    .replace(/Ö/g, "O")
+    .replace(/Ç/g, "C")
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+function canonicalExam(value: unknown): string | null {
+  const compact = foldLabel(asText(value));
+
+  if (!compact) return null;
+  if (compact === "YDS") return "YDS";
+  if (compact.startsWith("YOKDIL")) return "YOKDIL";
+  if (compact === "IELTS" || compact.startsWith("IELTS")) return "IELTS";
+  if (compact === "TOEFL" || compact.startsWith("TOEFL")) return "TOEFL";
+  if (compact === "YKSDIL" || compact === "YKSDILI") return "YKS_DIL";
+
+  if (
+    compact === "GENERAL" ||
+    compact === "GENERALENGLISH" ||
+    compact === "GENELINGILIZCE"
+  ) {
+    return "GENERAL";
+  }
+
+  return null;
+}
+
+function canonicalLevel(value: unknown): string {
+  const raw = asText(value).toUpperCase();
+
+  const levels = [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C1",
+    "C2",
+    "UNKNOWN",
+  ];
+
+  if (levels.includes(raw)) return raw;
+
+  const match = raw.match(/\b(A1|A2|B1|B2|C1|C2)\b/);
+
+  if (match && !/[-/]/.test(raw)) {
+    return match[1];
+  }
+
+  const aliases: Record<string, string> = {
+    BEGINNER: "A1",
+    ELEMENTARY: "A2",
+    PREINTERMEDIATE: "A2",
+    INTERMEDIATE: "B1",
+    UPPERINTERMEDIATE: "B2",
+    ADVANCED: "C1",
+    PROFICIENCY: "C2",
+  };
+
+  return aliases[foldLabel(raw)] ?? "UNKNOWN";
+}
+
+function canonicalYokdilField(value: unknown): string | null {
+  const compact = foldLabel(asText(value));
+
+  if (
+    compact === "SCIENCE" ||
+    compact === "FEN" ||
+    compact === "FENBILIMLERI"
+  ) {
+    return "SCIENCE";
+  }
+
+  if (
+    compact === "HEALTH" ||
+    compact === "SAGLIK" ||
+    compact === "SAGLIKBILIMLERI" ||
+    compact === "MEDICAL"
+  ) {
+    return "HEALTH";
+  }
+
+  if (
+    compact === "SOCIAL" ||
+    compact === "SOSYAL" ||
+    compact === "SOSYALBILIMLER"
+  ) {
+    return "SOCIAL";
+  }
+
+  return null;
+}
+
+function normalizeExamIds(value: unknown): string[] {
+  const values = Array.isArray(value) ? value : [];
+
+  const normalized = values
+    .map((item) => canonicalExam(item))
+    .filter((item): item is string => item !== null);
+
+  return [...new Set(normalized)];
+}
+
+function normalizeConfidence(value: unknown): number {
+  const numeric = Number(value);
+
+  if (!Number.isFinite(numeric)) return 0;
+
+  return Math.max(0, Math.min(1, numeric));
+}
+
+// ======================================================
+// KELİME SINIFLANDIRMASI
+// Her kelimenin sınav uygunluğu ayrı değerlendirilir.
+// ======================================================
+
+function normalizeVocabularyClassification(item: any) {
+  const examIds = normalizeExamIds(item.examIds);
+
+  const level = canonicalLevel(item.level);
+
+  const yokdilField = examIds.includes("YOKDIL")
+    ? canonicalYokdilField(item.yokdilField)
+    : null;
+
+  const confidence = normalizeConfidence(
+    item.classificationConfidence
+  );
+
+  const classificationReason = asText(
+    item.classificationReason
+  );
+
+  const needsAdminConfirmation =
+    item.needsAdminConfirmation === true ||
+    examIds.length === 0 ||
+    confidence < 0.7 ||
+    level === "UNKNOWN" ||
+    (
+      examIds.includes("YOKDIL") &&
+      yokdilField === null
+    );
+
+  return {
+    examIds,
+    level,
+    yokdilField,
+    classificationConfidence: confidence,
+    classificationReason,
+    needsAdminConfirmation,
+  };
+}
+
+// ======================================================
+// VOCABULARY NORMALIZATION
+// ======================================================
+
 function normalizeVocabulary(items: any[]): any[] {
   const uniqueItems = new Map<string, any>();
 
@@ -79,8 +242,13 @@ function normalizeVocabulary(items: any[]): any[] {
           synonyms: [],
           collocations: [],
           examples: [],
-          level: null,
+          level: "UNKNOWN",
           sourcePage: null,
+          examIds: [],
+          yokdilField: null,
+          classificationConfidence: 0,
+          classificationReason: "",
+          needsAdminConfirmation: true,
         });
       }
 
@@ -108,23 +276,32 @@ function normalizeVocabulary(items: any[]): any[] {
       asText(item.definition) ||
       asText(item.englishDefinition);
 
+    const classification =
+      normalizeVocabularyClassification(item);
+
     const normalized = {
       ...item,
       word,
+
       meaning: turkishMeaning || null,
       turkishMeaning: turkishMeaning || null,
       englishMeaning: englishMeaning || null,
+
       synonyms: asArray(item.synonyms).filter(
         (value) => typeof value === "string"
       ),
+
       collocations: asArray(item.collocations).filter(
         (value) => typeof value === "string"
       ),
+
       examples: asArray(item.examples).filter(
         (value) =>
           typeof value === "string" || isObject(value)
       ),
-      level: asText(item.level) || null,
+
+      ...classification,
+
       sourcePage:
         typeof item.sourcePage === "number"
           ? item.sourcePage
@@ -143,15 +320,28 @@ function normalizeVocabulary(items: any[]): any[] {
     existing.meaning ||= normalized.meaning;
     existing.turkishMeaning ||= normalized.turkishMeaning;
     existing.englishMeaning ||= normalized.englishMeaning;
-    existing.level ||= normalized.level;
+
+    if (
+      existing.level === "UNKNOWN" &&
+      normalized.level !== "UNKNOWN"
+    ) {
+      existing.level = normalized.level;
+    }
+
     existing.sourcePage ??= normalized.sourcePage;
 
     existing.synonyms = Array.from(
-      new Set([...existing.synonyms, ...normalized.synonyms])
+      new Set([
+        ...existing.synonyms,
+        ...normalized.synonyms,
+      ])
     );
 
     existing.collocations = Array.from(
-      new Set([...existing.collocations, ...normalized.collocations])
+      new Set([
+        ...existing.collocations,
+        ...normalized.collocations,
+      ])
     );
 
     const exampleKeys = new Set(
@@ -166,10 +356,43 @@ function normalizeVocabulary(items: any[]): any[] {
         exampleKeys.add(exampleKey);
       }
     }
+
+    // Yinelenen kelimelerde sınav önerilerini birleştir.
+    existing.examIds = [
+      ...new Set([
+        ...existing.examIds,
+        ...normalized.examIds,
+      ]),
+    ];
+
+    if (!existing.yokdilField && normalized.yokdilField) {
+      existing.yokdilField = normalized.yokdilField;
+    }
+
+    existing.classificationConfidence = Math.max(
+      existing.classificationConfidence,
+      normalized.classificationConfidence
+    );
+
+    existing.classificationReason ||= normalized.classificationReason;
+
+    existing.needsAdminConfirmation =
+      existing.needsAdminConfirmation ||
+      normalized.needsAdminConfirmation ||
+      existing.examIds.length === 0 ||
+      existing.classificationConfidence < 0.7 ||
+      (
+        existing.examIds.includes("YOKDIL") &&
+        !existing.yokdilField
+      );
   }
 
   return Array.from(uniqueItems.values());
 }
+
+// ======================================================
+// GENEL YARDIMCILAR
+// ======================================================
 
 function stableStringify(value: any): string {
   if (Array.isArray(value)) {
@@ -233,93 +456,6 @@ function deduplicateRecords(
   return result;
 }
 
-function foldLabel(value: string): string {
-  return value
-    .trim()
-    .toLocaleUpperCase("tr-TR")
-    .replace(/İ/g, "I")
-    .replace(/Ş/g, "S")
-    .replace(/Ğ/g, "G")
-    .replace(/Ü/g, "U")
-    .replace(/Ö/g, "O")
-    .replace(/Ç/g, "C")
-    .replace(/[^A-Z0-9]/g, "");
-}
-
-function canonicalExam(value: unknown): string | null {
-  const compact = foldLabel(asText(value));
-
-  if (!compact) return null;
-  if (compact === "YDS") return "YDS";
-  if (compact.startsWith("YOKDIL")) return "YOKDIL";
-  if (compact === "IELTS" || compact.startsWith("IELTS")) return "IELTS";
-  if (compact === "TOEFL" || compact.startsWith("TOEFL")) return "TOEFL";
-  if (compact === "YKSDIL" || compact === "YKSDILI") return "YKS_DIL";
-  if (
-    compact === "GENERAL" ||
-    compact === "GENERALENGLISH" ||
-    compact === "GENELINGILIZCE"
-  ) {
-    return "GENERAL";
-  }
-
-  return null;
-}
-
-function canonicalLevel(value: unknown): string {
-  const raw = asText(value).toUpperCase();
-  const levels = ["A1", "A2", "B1", "B2", "C1", "C2", "UNKNOWN"];
-
-  if (levels.includes(raw)) return raw;
-
-  const match = raw.match(/\b(A1|A2|B1|B2|C1|C2)\b/);
-
-  if (match && !/[-/]/.test(raw)) return match[1];
-
-  const aliases: Record<string, string> = {
-    BEGINNER: "A1",
-    ELEMENTARY: "A2",
-    PREINTERMEDIATE: "A2",
-    INTERMEDIATE: "B1",
-    UPPERINTERMEDIATE: "B2",
-    ADVANCED: "C1",
-    PROFICIENCY: "C2",
-  };
-
-  return aliases[foldLabel(raw)] ?? "UNKNOWN";
-}
-
-function canonicalYokdilField(value: unknown): string | null {
-  const compact = foldLabel(asText(value));
-
-  if (
-    compact === "SCIENCE" ||
-    compact === "FEN" ||
-    compact === "FENBILIMLERI"
-  ) {
-    return "SCIENCE";
-  }
-
-  if (
-    compact === "HEALTH" ||
-    compact === "SAGLIK" ||
-    compact === "SAGLIKBILIMLERI" ||
-    compact === "MEDICAL"
-  ) {
-    return "HEALTH";
-  }
-
-  if (
-    compact === "SOCIAL" ||
-    compact === "SOSYAL" ||
-    compact === "SOSYALBILIMLER"
-  ) {
-    return "SOCIAL";
-  }
-
-  return null;
-}
-
 function parseModelJson(content: string): any {
   const cleaned = content
     .trim()
@@ -338,9 +474,15 @@ function parseModelJson(content: string): any {
       return JSON.parse(cleaned.slice(start, end + 1));
     }
 
-    throw new Error("PDF analiz sonucu geçerli JSON formatında değil.");
+    throw new Error(
+      "PDF analiz sonucu geçerli JSON formatında değil."
+    );
   }
 }
+
+// ======================================================
+// PDF GENEL SINIFLANDIRMA
+// ======================================================
 
 function normalizeClassification(classification: any) {
   const supportedModules = [
@@ -418,6 +560,7 @@ async function generateGeminiJson(
 
   for (const model of AI_MODELS) {
     try {
+      //Reading önemli kelimeleri oluşturma
       const result = await ai.models.generateContent({
         model,
         contents: prompt,
@@ -432,12 +575,14 @@ async function generateGeminiJson(
         throw new Error("Gemini boş yanıt döndürdü.");
       }
 
-      return JSON.parse(result.text);
+      return parseModelJson(result.text);
     } catch (error) {
       lastError = error;
 
       const message =
-        error instanceof Error ? error.message : String(error);
+        error instanceof Error
+          ? error.message
+          : String(error);
 
       logger.error(`${model} üretim hatası:`, error);
 
@@ -450,7 +595,9 @@ async function generateGeminiJson(
         throw error;
       }
 
-      logger.warn(`${model} yoğun. Yedek model denenecek.`);
+      logger.warn(
+        `${model} yoğun. Yedek model denenecek.`
+      );
     }
   }
 
@@ -515,7 +662,10 @@ export const analyzeLearningPdf = onRequest(
         true
       );
     } catch (authError) {
-      logger.warn("PDF analizinde token doğrulanamadı.", authError);
+      logger.warn(
+        "PDF analizinde token doğrulanamadı.",
+        authError
+      );
 
       response.status(401).json({
         success: false,
@@ -552,7 +702,8 @@ export const analyzeLearningPdf = onRequest(
         return;
       }
 
-      const isVocabularyOnly = analysisMode === "VOCABULARY";
+      const isVocabularyOnly =
+        analysisMode === "VOCABULARY";
 
       if (
         !pdfBase64 ||
@@ -568,7 +719,8 @@ export const analyzeLearningPdf = onRequest(
       if (pdfBase64.length > 10 * 1024 * 1024) {
         response.status(413).json({
           success: false,
-          message: "PDF yükleme sınırı aşıldı. Dosyayı küçültüp tekrar deneyin.",
+          message:
+            "PDF yükleme sınırı aşıldı. Dosyayı küçültüp tekrar deneyin.",
         });
         return;
       }
@@ -604,16 +756,21 @@ export const analyzeLearningPdf = onRequest(
 
       const ai = new GoogleGenAI({ apiKey });
 
-      // VOCABULARY MODUNDA AYRI VE KATI PROMPT
+      // ==================================================
+      // VOCABULARY PROMPT
+      // ==================================================
+
       const vocabularyPrompt = `
-Sen AkademikDilUygulamasi platformunun PDF kelime listesi çıkarma uzmanısın.
+Sen AkademikDilUygulamasi platformunun PDF kelime listesi çıkarma ve akademik kelime sınıflandırma uzmanısın.
 
 GÖREVİN:
 Yüklenen PDF'den yalnızca gerçekten bulunan İngilizce kelimeleri ve ifadeleri çıkar.
+Her kelimeyi birbirinden bağımsız olarak sınav uygunluğu açısından değerlendir.
 
 BU İŞLEM SADECE VOCABULARY MODUDUR.
 
 KESİN KURALLAR:
+
 1. Yalnızca PDF'de açıkça bulunan kelime ve ifadeleri çıkar.
 2. PDF'de bulunmayan kelime ekleme.
 3. Kaynakta olmayan Türkçe anlam uydurma.
@@ -626,9 +783,107 @@ KESİN KURALLAR:
 10. Kelime ve ifadeleri atlamamaya çalış.
 11. PDF'de Reading metni, soru, Grammar veya başka içerik olsa bile bunları çıkarma.
 12. Sadece kelime listesi içeriğini döndür.
-13. Sınav türü, seviye veya alan PDF'de açıkça belirtilmiyorsa tahmin etme.
+13. Sınav türü, seviye veya alan PDF'de açıkça belirtilmiyorsa belge sınıflandırmasında tahmin etme.
 14. Genel İngilizce kelimeleri otomatik olarak YDS veya YÖKDİL kabul etme.
 15. Sınıflandırma öneridir; son karar yöneticiye aittir.
+
+KELİME BAZLI SINAV SINIFLANDIRMASI:
+
+Her kelime için examIds alanını ayrı ayrı değerlendir.
+
+Desteklenen sınavlar:
+- YDS
+- YOKDIL
+- IELTS
+- TOEFL
+- YKS_DIL
+- GENERAL
+
+Bir kelime birden fazla sınav için uygun olabilir.
+
+Sınıflandırmayı yalnızca kelimenin kendisine bakarak yapma.
+Mümkün olduğunda PDF'deki:
+- bölüm başlığını,
+- konu bağlamını,
+- İngilizce tanımını,
+- örnek cümlesini,
+- kelime listesinin genel amacını,
+- kelimenin akademik veya günlük kullanımını
+birlikte değerlendir.
+
+SINAV UYGUNLUĞU:
+
+YDS:
+Akademik okuma, kelime bilgisi, soyut kavramlar ve sınav dilinde karşılaşılabilecek kelimeleri değerlendir.
+
+YOKDIL:
+Akademik metinlerde kullanılan kelimeleri değerlendir.
+Kelimenin akademik olması tek başına belirli bir YÖKDİL alanı için yeterli kanıt değildir.
+
+IELTS:
+Akademik veya genel IELTS bağlamında kullanılabilecek kelimeleri değerlendir.
+Kelimenin bağlamını dikkate al.
+
+TOEFL:
+Akademik okuma, üniversite dili ve akademik kelime kullanımını dikkate al.
+
+YKS_DIL:
+İngilizce dil sınavı bağlamında kullanılabilecek kelimeleri değerlendir.
+
+GENERAL:
+Yalnızca genel İngilizce kullanımına gerçekten uygun kelimeleri bu sınava ekle.
+Her kelimeye otomatik olarak GENERAL ekleme.
+
+YÖKDİL ALAN SINIFLANDIRMASI:
+
+yokdilField yalnızca YOKDIL examIds içinde bulunuyorsa değerlendirilebilir.
+
+Desteklenen alanlar:
+- SCIENCE
+- HEALTH
+- SOCIAL
+
+SCIENCE:
+Fen bilimleri, fizik, kimya, biyoloji, mühendislik, teknoloji ve doğa bilimleri bağlamı.
+
+HEALTH:
+Tıp, sağlık, hastalıklar, insan vücudu, sağlık hizmetleri ve biyomedikal bağlam.
+
+SOCIAL:
+Sosyoloji, psikoloji, ekonomi, tarih, eğitim, siyaset, hukuk ve sosyal bilimler bağlamı.
+
+ÖNEMLİ:
+- Sadece kelimenin anlamına bakarak alan uydurma.
+- Kelime birden fazla alanda kullanılabiliyorsa bağlama göre karar ver.
+- Bağlam yeterli değilse yokdilField null olsun.
+- YOKDIL sınavına uygun ama alanı belirsiz kelimede YOKDIL eklenebilir; yokdilField null kalabilir.
+- Alanı belirsiz kelime yönetici onayına gönderilmelidir.
+
+SEVİYE:
+
+Her kelimenin CEFR seviyesini ayrı değerlendir:
+A1, A2, B1, B2, C1, C2, UNKNOWN.
+
+Kelimenin kullanım sıklığını, soyutluk düzeyini, akademik niteliğini ve anlamını dikkate al.
+Kanıt yoksa UNKNOWN kullan.
+
+GÜVEN VE YÖNETİCİ ONAYI:
+
+Her kelimede:
+- classificationConfidence: 0 ile 1 arasında sayı.
+- classificationReason: sınıflandırmanın kısa gerekçesi.
+- needsAdminConfirmation: true veya false.
+
+Aşağıdaki durumlardan biri varsa needsAdminConfirmation true olmalıdır:
+- examIds boşsa.
+- classificationConfidence 0.7 değerinden düşükse.
+- level UNKNOWN ise.
+- YOKDIL seçildiği halde yokdilField belirlenememişse.
+- Kelimenin bağlamı yetersizse.
+
+Sınıflandırma konusunda emin değilsen examIds alanını boş dizi bırak.
+Sınav veya alan uydurma.
+Yönetici onayı gerektiren kelimeleri gizleme veya silme.
 
 DOSYA:
 ${safeFileName}
@@ -639,13 +894,9 @@ documentType kesinlikle VOCABULARY_LIST olmalıdır.
 SINIFLANDIRMA:
 Modül kesinlikle VOCABULARY olmalıdır.
 detectedModules kesinlikle yalnızca ["VOCABULARY"] olmalıdır.
-Seviye açıkça belli değilse UNKNOWN kullan.
-Sınav türü açıkça belli değilse examId null kullan.
-YÖKDİL alanı kanıt yoksa null olsun.
-confidence 0 ile 1 arasında sayı olsun.
-needsAdminConfirmation gerektiğinde true olsun.
 
-KELİME KAYDI ALANLARI:
+KELİME KAYDI ŞEMASI:
+
 {
   "word": "",
   "meaning": null,
@@ -654,11 +905,17 @@ KELİME KAYDI ALANLARI:
   "synonyms": [],
   "collocations": [],
   "examples": [],
-  "level": null,
-  "sourcePage": null
+  "level": "UNKNOWN",
+  "sourcePage": null,
+  "examIds": [],
+  "yokdilField": null,
+  "classificationConfidence": 0,
+  "classificationReason": "",
+  "needsAdminConfirmation": true
 }
 
 Alan açıklamaları:
+
 - word: PDF'de bulunan İngilizce kelime veya ifade.
 - meaning: Kaynakta bulunan Türkçe karşılık.
 - turkishMeaning: Kaynakta bulunan Türkçe karşılık.
@@ -666,8 +923,13 @@ Alan açıklamaları:
 - synonyms: Kaynakta açıkça verilen eş anlamlılar.
 - collocations: Kaynakta açıkça verilen kelime birliktelikleri.
 - examples: Kaynakta açıkça verilen örnekler.
-- level: Kaynakta açıkça belirtilen seviye.
+- level: Kelimenin CEFR seviyesi.
 - sourcePage: Kelimenin bulunduğu sayfa numarası.
+- examIds: Bu kelimenin uygun olduğu sınavların listesi.
+- yokdilField: YÖKDİL alanı veya null.
+- classificationConfidence: Kelime sınıflandırmasının güven değeri.
+- classificationReason: Sınıflandırma gerekçesi.
+- needsAdminConfirmation: Yönetici incelemesi gerekip gerekmediği.
 
 YANIT YALNIZCA GEÇERLİ JSON OLSUN.
 Markdown veya kod bloğu kullanma.
@@ -709,10 +971,15 @@ JSON kuralları:
 - Kelime çıkarılamadıysa vocabulary boş dizi olsun.
 - Bulunmayan anlamları null bırak.
 - Sayısal alanlara metin yazma.
+- examIds yalnızca desteklenen sınav kodlarını içersin.
+- yokdilField yalnızca SCIENCE, HEALTH, SOCIAL veya null olsun.
 - JSON dışında açıklama yazma.
 `;
 
-      // GENEL PDF MODUNUN MEVCUT ANALİZ PROMPTU
+      // ==================================================
+      // GENERAL PDF PROMPT
+      // ==================================================
+
       const generalPrompt = `
 Sen AkademikDilUygulamasi platformunun PDF içerik analiz uzmanısın.
 
@@ -767,17 +1034,72 @@ VOCABULARY:
 
 PDF'deki kelimeleri ve ifadeleri ayrı kayıtlar olarak çıkar.
 
-Alanlar:
-word, meaning, turkishMeaning, englishMeaning,
-synonyms, collocations, examples, level, sourcePage.
+Her kelimeyi ayrıca sınav uygunluğu açısından sınıflandır.
+Bir kelime birden fazla sınava uygun olabilir.
 
-Türkçe anlam ile İngilizce açıklamayı karıştırma.
-Türkçe karşılık yoksa meaning ve turkishMeaning null olsun.
-İngilizce açıklama yoksa englishMeaning null olsun.
-Kaynakta olmayan synonyms, collocations ve examples üretme.
-Aynı kelimeyi tekrar tekrar ekleme.
-Kelimeleri atlama.
-Her kelimenin sayfa numarasını mümkünse belirt.
+Desteklenen examIds:
+YDS, YOKDIL, IELTS, TOEFL, YKS_DIL, GENERAL.
+
+Sınıflandırmada kelimenin anlamını, bağlamını, bölüm başlığını, örnek cümlesini ve belgenin amacını dikkate al.
+
+YDS:
+Akademik okuma, kelime bilgisi ve sınav dilini dikkate al.
+
+YOKDIL:
+Akademik metinlerdeki kelimeleri dikkate al.
+
+IELTS:
+Akademik ve genel İngilizce kullanımını dikkate al.
+
+TOEFL:
+Akademik ve üniversite İngilizcesini dikkate al.
+
+YKS_DIL:
+İngilizce dil sınavı bağlamını dikkate al.
+
+GENERAL:
+Genel İngilizce kullanımına gerçekten uygun kelimeleri ekle.
+Her kelimeye otomatik olarak GENERAL ekleme.
+
+YÖKDİL alanları:
+SCIENCE, HEALTH, SOCIAL.
+
+Alanı yalnızca PDF bağlamı destekliyorsa belirle.
+Kanıt yoksa yokdilField null olsun.
+YOKDIL seçildiği halde alan belirlenememişse needsAdminConfirmation true olsun.
+
+Her kelime için şu alanları üret:
+
+{
+  "word": "",
+  "meaning": null,
+  "turkishMeaning": null,
+  "englishMeaning": null,
+  "synonyms": [],
+  "collocations": [],
+  "examples": [],
+  "level": "UNKNOWN",
+  "sourcePage": null,
+  "examIds": [],
+  "yokdilField": null,
+  "classificationConfidence": 0,
+  "classificationReason": "",
+  "needsAdminConfirmation": true
+}
+
+Kurallar:
+- Türkçe anlam ile İngilizce açıklamayı karıştırma.
+- Türkçe karşılık yoksa meaning ve turkishMeaning null olsun.
+- İngilizce açıklama yoksa englishMeaning null olsun.
+- Kaynakta olmayan synonyms, collocations ve examples üretme.
+- Aynı kelimeyi tekrar tekrar ekleme.
+- Kelimeleri atlama.
+- Her kelimenin sayfa numarasını mümkünse belirt.
+- Sınıflandırma güveni 0 ile 1 arasında olmalı.
+- Güven 0.7 altındaysa yönetici onayı iste.
+- Seviye UNKNOWN ise yönetici onayı iste.
+- Sınav uygunluğu konusunda emin değilsen examIds boş olsun.
+- Sınav veya alan uydurma.
 
 READING:
 
@@ -925,7 +1247,9 @@ JSON kuralları:
             config: {
               responseMimeType: "application/json",
               temperature: 0.1,
-              maxOutputTokens: isVocabularyOnly ? 32768 : 16384,
+              maxOutputTokens: isVocabularyOnly
+                ? 32768
+                : 16384,
             },
           });
 
@@ -937,7 +1261,10 @@ JSON kuralları:
               ? modelError.message
               : String(modelError);
 
-          logger.error(`${model} PDF analiz hatası:`, modelError);
+          logger.error(
+            `${model} PDF analiz hatası:`,
+            modelError
+          );
 
           const unavailable =
             message.includes("503") ||
@@ -948,7 +1275,9 @@ JSON kuralları:
             throw modelError;
           }
 
-          logger.warn(`${model} yoğun. Yedek modele geçiliyor.`);
+          logger.warn(
+            `${model} yoğun. Yedek modele geçiliyor.`
+          );
         }
       }
 
@@ -1016,11 +1345,14 @@ JSON kuralları:
         "OTHER",
       ];
 
-      const documentType = asText(data.documentType).toUpperCase();
+      const documentType = asText(
+        data.documentType
+      ).toUpperCase();
 
-      data.documentType = supportedDocumentTypes.includes(documentType)
-        ? documentType
-        : "OTHER";
+      data.documentType =
+        supportedDocumentTypes.includes(documentType)
+          ? documentType
+          : "OTHER";
 
       data.warnings = data.warnings.filter(
         (item: unknown) => typeof item === "string"
@@ -1044,19 +1376,25 @@ JSON kuralları:
         modelSaysPartial || !modelSaysCompleted;
 
       data.extraction.completed =
-        modelSaysCompleted && !data.extraction.isPartial;
+        modelSaysCompleted &&
+        !data.extraction.isPartial;
 
       data.extraction.notes =
         asText(data.extraction.notes);
 
       // ==================================================
-      // VOCABULARY MODU: YALNIZCA KELİME LİSTESİ
+      // VOCABULARY NORMALIZATION
       // ==================================================
 
-      data.vocabulary = normalizeVocabulary(data.vocabulary);
+      data.vocabulary = normalizeVocabulary(
+        data.vocabulary
+      );
+
+      // ==================================================
+      // VOCABULARY MODE
+      // ==================================================
 
       if (isVocabularyOnly) {
-        // Kelime çıkarılamadıysa Firestore'a kaydedilmesine izin verme.
         if (data.vocabulary.length === 0) {
           response.status(422).json({
             success: false,
@@ -1066,7 +1404,6 @@ JSON kuralları:
           return;
         }
 
-        // Vocabulary modu dışında hiçbir içerik kabul edilmez.
         data.documentType = "VOCABULARY_LIST";
         data.detectedModules = ["VOCABULARY"];
 
@@ -1078,13 +1415,11 @@ JSON kuralları:
         data.questions = [];
         data.grammarTopics = [];
 
-        const vocabularyClassification = normalizeClassification(
-          data.classification
-        );
+        const vocabularyClassification =
+          normalizeClassification(data.classification);
 
         vocabularyClassification.module = "VOCABULARY";
 
-        // Sınav ve seviye bilgisi kaynakta yoksa admin incelemesi gerekir.
         vocabularyClassification.needsAdminConfirmation =
           !vocabularyClassification.examId ||
           vocabularyClassification.level === "UNKNOWN" ||
@@ -1096,15 +1431,27 @@ JSON kuralları:
 
         data.classification = vocabularyClassification;
 
+        const wordsNeedingReview = data.vocabulary.filter(
+          (item: any) => item.needsAdminConfirmation
+        ).length;
+
         addWarning(
           data.warnings,
           "Bu PDF yalnızca Vocabulary modunda analiz edildi. Kelime kayıtları dışındaki içerikler alınmadı."
         );
 
+        if (wordsNeedingReview > 0) {
+          addWarning(
+            data.warnings,
+            `${wordsNeedingReview} kelimenin sınav, seviye veya YÖKDİL alan sınıflandırması yönetici onayı gerektiriyor.`
+          );
+        }
+
         logger.info("Vocabulary PDF analizi tamamlandı.", {
           selectedModel,
           fileName: safeFileName,
           vocabularyCount: data.vocabulary.length,
+          wordsNeedingReview,
           examId: vocabularyClassification.examId,
           level: vocabularyClassification.level,
           extractionCompleted: data.extraction.completed,
@@ -1130,11 +1477,12 @@ JSON kuralları:
             grammarTopics: [],
           },
         });
+
         return;
       }
 
       // ==================================================
-      // GENERAL MODU: MEVCUT GENEL PDF ANALİZİ
+      // GENERAL MODE
       // ==================================================
 
       data.reading = deduplicateRecords(
@@ -1259,6 +1607,17 @@ JSON kuralları:
         );
       }
 
+      const wordsNeedingReview = data.vocabulary.filter(
+        (item: any) => item.needsAdminConfirmation
+      ).length;
+
+      if (wordsNeedingReview > 0) {
+        addWarning(
+          data.warnings,
+          `${wordsNeedingReview} kelimenin sınav, seviye veya YÖKDİL alan sınıflandırması yönetici incelemesi gerektiriyor.`
+        );
+      }
+
       logger.info("PDF analizi tamamlandı.", {
         selectedModel,
         documentType: data.documentType,
@@ -1266,6 +1625,7 @@ JSON kuralları:
         module: classification.module,
         detectedModules: data.detectedModules,
         vocabularyCount: data.vocabulary.length,
+        wordsNeedingReview,
         readingCount: data.reading.length,
         questionCount: data.questions.length,
         translationCount: data.translationTasks.length,
@@ -1349,7 +1709,8 @@ export const healthCheck = onRequest(
 // Firebase oturumu zorunludur.
 // ======================================================
 
-export const generateLearningContent = onRequest(
+
+export const generateLearningContent = onRequest( //Öğrenme içeriği oluşturur.
   {
     secrets: [geminiApiKey],
     cors: true,
@@ -1366,15 +1727,10 @@ export const generateLearningContent = onRequest(
     }
 
     try {
-      await verifyStudentRequest(request);
+      await verifyStudentRequest(request);//Kullanıcı kimliğini doğrular.
 
-      const {
-        exam,
-        level,
-        module,
-        topic,
-        task,
-      } = request.body ?? {};
+      const { exam, level, module, topic, task } =
+        request.body ?? {};
 
       if (
         typeof exam !== "string" ||
@@ -1390,75 +1746,259 @@ export const generateLearningContent = onRequest(
       ) {
         response.status(400).json({
           success: false,
-          message: "Sınav, seviye, modül, konu ve görev alanları zorunludur.",
+          message:
+            "Sınav, seviye, modül, konu ve görev alanları zorunludur.",
         });
         return;
       }
 
-      const prompt = `
-Sen AkademikDilUygulamasi uygulamasının İngilizce eğitim uzmanısın.
+      const normalizedTask = task.trim().toLocaleLowerCase("tr");
 
-Öğrenci bilgileri:
+      const isSummary =
+        normalizedTask.includes("summary") ||
+        normalizedTask.includes("özet") ||
+        normalizedTask.includes("konu anlat");
+
+      const isPractice =
+        normalizedTask.includes("practice") ||
+        normalizedTask.includes("alıştırma") ||
+        normalizedTask.includes("pratik");
+
+      const isExam =
+        normalizedTask.includes("exam") ||
+        normalizedTask.includes("sınav") ||
+        normalizedTask.includes("test");
+
+      const isGrammar =
+        module.toLocaleLowerCase("tr").includes("grammar") ||
+        module.toLocaleLowerCase("tr").includes("gramer") ||
+        module.toLocaleLowerCase("tr").includes("dilbilgisi");
+
+      const taskInstructions = isSummary
+        ? `
+GÖREV: KONU ANLATIMI
+
+- Konuyu Türkçe ve ayrıntılı şekilde açıkla.
+- Konunun ne olduğunu ve hangi durumlarda kullanıldığını anlat.
+- Temel dilbilgisi kurallarını açıkla.
+- Olumlu, olumsuz ve soru cümlelerinin yapılarını göster.
+- Cümle kalıplarını açıkça yaz.
+- Sık yapılan hataları ve doğru kullanımlarını açıkla.
+- En az 5 farklı İngilizce örnek ve Türkçe çevirisini ver.
+- Örnekler birbirinin tekrarı olmasın.
+- Sorular alanını boş dizi olarak döndür.
+`
+        : `
+GÖREV: ${isExam ? "SINAV" : isPractice ? "ALIŞTIRMA" : task}
+
+- Konuyla doğrudan ilgili 10 soru hazırla.
+- Her soruda 5 seçenek bulunmalı: A, B, C, D ve E.
+- Her sorunun yalnızca bir doğru cevabı olmalı.
+- correctAnswer yalnızca A, B, C, D veya E olmalı.
+- Her sorunun Türkçe açıklamasını yaz.
+- Sorular kolaydan zora doğru ilerlemeli.
+- Sorular birbirinin tekrarı olmamalı.
+- Konu dışı soru hazırlama.
+- Açıklama alanında doğru cevabın neden doğru olduğunu anlat.
+`;
+
+      const prompt = `
+Sen AkademikDilUygulamasi uygulamasının deneyimli İngilizce eğitim uzmanısın.
+
+ÖĞRENCİ BİLGİLERİ:
 Sınav: ${exam}
 Seviye: ${level}
 Modül: ${module}
 Konu: ${topic}
 Görev: ${task}
 
-İSTENENLER:
+GENEL KURALLAR:
 
-- Konuyu Türkçe, doğru ve anlaşılır açıkla.
-- İngilizce örnekler ve Türkçe çevirilerini ver.
-- Öğrencinin seviyesine uygun sınav tarzı sorular hazırla.
-- Çoktan seçmeli sorularda doğru cevap ve Türkçe açıklama ver.
-- YDS/YÖKDİL için akademik dil ve sınav tarzını dikkate al.
-- IELTS/TOEFL için ilgili sınavın özelliklerini dikkate al.
-- Genel İngilizce için doğal günlük kullanıma öncelik ver.
-- İstenen görev dışına çıkma.
-- Dilbilgisi kurallarında doğruluğa öncelik ver.
+1. İçeriği öğrencinin seviyesine uygun hazırla.
+2. Türkçe açıklamalar açık, öğretici ve anlaşılır olsun.
+3. İngilizce örneklerde dilbilgisi hatası bulunmasın.
+4. YDS ve YÖKDİL için akademik İngilizce ve sınav tarzını dikkate al.
+5. IELTS ve TOEFL için ilgili sınavın dil kullanımına dikkat et.
+6. Genel İngilizce için doğal kullanıma öncelik ver.
+7. Konu dışına çıkma.
+8. Bilgi uydurma.
+9. JSON alanlarının isimlerini değiştirme.
 
-Yalnızca geçerli JSON döndür:
+${isGrammar ? `
+GRAMMAR MODÜLÜNE ÖZEL KURALLAR:
+
+- Dilbilgisi kurallarını doğru ve tutarlı açıkla.
+- Yapıların cümle içindeki kullanımını göster.
+- Gerekliyse zaman, yardımcı fiil, özne ve fiil ilişkisini açıkla.
+- Benzer yapılar arasındaki farkları belirt.
+- Örneklerde hedef dilbilgisi konusunu gerçekten kullan.
+` : ""}
+
+${taskInstructions}
+
+YALNIZCA AŞAĞIDAKİ JSON YAPISINDA CEVAP VER:
 
 {
-  "title": "",
-  "explanation": "",
+  "title": "Konu başlığı",
+  "explanation": "Türkçe konu anlatımı",
   "examples": [
     {
-      "english": "",
-      "turkish": ""
+      "english": "English example",
+      "turkish": "Türkçe çevirisi"
     }
   ],
   "questions": [
     {
-      "question": "",
+      "question": "Soru metni",
       "options": [
-        "A) ",
-        "B) ",
-        "C) ",
-        "D) "
+        "A) Birinci seçenek",
+        "B) İkinci seçenek",
+        "C) Üçüncü seçenek",
+        "D) Dördüncü seçenek",
+        "E) Beşinci seçenek"
       ],
       "correctAnswer": "A",
-      "explanation": ""
+      "explanation": "Türkçe açıklama"
     }
   ],
-  "studyAdvice": []
+  "studyAdvice": [
+    "Çalışma önerisi"
+  ]
 }
 
-JSON dışında açıklama yazma.
+${isSummary ? `
+ÖNEMLİ: Bu bir konu anlatımı görevidir.
+examples alanında en az 5 örnek bulunmalıdır.
+questions alanı boş dizi olmalıdır.
+` : `
+ÖNEMLİ: Bu bir soru çözme görevidir.
+questions alanında 10 soru bulunmalıdır.
+Her soruda 5 seçenek bulunmalıdır.
+`}
+
+JSON dışında hiçbir açıklama veya Markdown yazma.
 `;
 
-      const data = await generateGeminiJson(prompt, 0.5);
+      const raw = await generateGeminiJson(prompt, 0.3);
 
-      if (!isObject(data)) {
-        throw new Error("Gemini geçersiz öğrenme içeriği döndürdü.");
+      if (!isObject(raw)) {
+        throw new Error(
+          "Gemini geçerli bir öğrenme içeriği döndürmedi."
+        );
       }
+
+      const title =
+        asText(raw.title) || topic.trim();
+
+      const explanation =
+        asText(raw.explanation) ||
+        asText(raw.summary) ||
+        asText(raw.content) ||
+        asText(raw.lesson);
+
+      const examples = asArray(raw.examples)
+        .filter(isObject)
+        .map((item) => ({
+          english:
+            asText(item.english) ||
+            asText(item.sentence) ||
+            asText(item.example) ||
+            asText(item.text),
+          turkish:
+            asText(item.turkish) ||
+            asText(item.translation) ||
+            asText(item.turkishMeaning),
+        }))
+        .filter((item) => item.english.length > 0);
+
+      const questions = isSummary
+        ? []
+        : asArray(raw.questions)
+            .filter(isObject)
+            .map((item) => {
+              const rawOptions = item.options;
+
+              let options: string[] = [];
+
+              if (Array.isArray(rawOptions)) {
+                options = rawOptions
+                  .map((option) => asText(option))
+                  .filter(Boolean);
+              } else if (isObject(rawOptions)) {
+                options = ["A", "B", "C", "D", "E"]
+                  .map((key) => {
+                    const value = asText(rawOptions[key]);
+                    return value ? `${key}) ${value}` : "";
+                  })
+                  .filter(Boolean);
+              }
+
+              const answerText =
+                asText(item.correctAnswer) ||
+                asText(item.answer);
+
+              const answerMatch =
+                answerText.match(/\b([A-E])\b/i);
+
+              return {
+                question:
+                  asText(item.question) ||
+                  asText(item.text),
+                options,
+                correctAnswer: answerMatch
+                  ? answerMatch[1].toUpperCase()
+                  : answerText.toUpperCase(),
+                explanation:
+                  asText(item.explanation) ||
+                  asText(item.turkishExplanation),
+              };
+            })
+            .filter((item) => item.question.length > 0);
+
+      const studyAdvice = Array.isArray(raw.studyAdvice)
+        ? raw.studyAdvice
+            .map((item) => asText(item))
+            .filter(Boolean)
+        : typeof raw.studyAdvice === "string"
+          ? [raw.studyAdvice.trim()].filter(Boolean)
+          : [];
+
+      if (!explanation.trim()) {
+        throw new Error(
+          "Gemini konu anlatımı oluşturdu ancak açıklama alanı boş."
+        );
+      }
+
+      if (isSummary && examples.length < 5) {
+        logger.warn(
+          "Grammar summary returned fewer than five examples.",
+          { topic, exampleCount: examples.length }
+        );
+      }
+
+      if (!isSummary && questions.length === 0) {
+        throw new Error(
+          "Gemini soru oluşturamadı."
+        );
+      }
+
+      const data = {
+        title,
+        explanation,
+        examples,
+        questions,
+        studyAdvice,
+      };
 
       response.status(200).json({
         success: true,
         data,
       });
     } catch (error) {
-      logger.error("Learning content generation error:", error);
+      logger.error(
+        "Learning content generation error:",
+        error
+      );
 
       const message =
         error instanceof Error ? error.message : "";
@@ -1466,18 +2006,21 @@ JSON dışında açıklama yazma.
       if (message === "UNAUTHENTICATED") {
         response.status(401).json({
           success: false,
-          message: "İçerik oluşturmak için giriş yapmalısınız.",
+          message:
+            "İçerik oluşturmak için giriş yapmalısınız.",
         });
         return;
       }
 
       response.status(500).json({
         success: false,
-        message: "Öğrenme içeriği oluşturulamadı. Lütfen tekrar deneyin.",
+        message:
+          "Öğrenme içeriği oluşturulamadı. Lütfen tekrar deneyin.",
       });
     }
   }
 );
+
 
 // ======================================================
 // 4. READING TESTİ
@@ -1519,7 +2062,8 @@ export const generateReadingTest = onRequest(
       ) {
         response.status(400).json({
           success: false,
-          message: "Reading metni ve öğrenci seviyesi gereklidir.",
+          message:
+            "Reading metni ve öğrenci seviyesi gereklidir.",
         });
         return;
       }
@@ -1531,7 +2075,7 @@ export const generateReadingTest = onRequest(
         });
         return;
       }
-
+    //reading soru sayısı değiştirme
       const count =
         Number.isInteger(questionCount) &&
         questionCount >= 1 &&
@@ -1594,7 +2138,9 @@ JSON dışında açıklama yazma.
       const data = await generateGeminiJson(prompt, 0.3);
 
       if (!isObject(data) || !Array.isArray(data.questions)) {
-        throw new Error("Reading testi geçerli biçimde oluşturulamadı.");
+        throw new Error(
+          "Reading testi geçerli biçimde oluşturulamadı."
+        );
       }
 
       response.status(200).json({
@@ -1602,7 +2148,10 @@ JSON dışında açıklama yazma.
         data,
       });
     } catch (error) {
-      logger.error("Reading test generation error:", error);
+      logger.error(
+        "Reading test generation error:",
+        error
+      );
 
       const message =
         error instanceof Error ? error.message : "";
@@ -1658,7 +2207,8 @@ export const generateReadingVocabulary = onRequest(
       ) {
         response.status(400).json({
           success: false,
-          message: "Reading metni ve öğrenci seviyesi gereklidir.",
+          message:
+            "Reading metni ve öğrenci seviyesi gereklidir.",
         });
         return;
       }
@@ -1717,7 +2267,9 @@ JSON dışında açıklama yazma.
       const data = await generateGeminiJson(prompt, 0.3);
 
       if (!isObject(data) || !Array.isArray(data.vocabulary)) {
-        throw new Error("Reading kelime listesi oluşturulamadı.");
+        throw new Error(
+          "Reading kelime listesi oluşturulamadı."
+        );
       }
 
       const sourceWords = new Set(
@@ -1736,7 +2288,11 @@ JSON dışında açıklama yazma.
           .toLocaleLowerCase("en")
           .replace(/[’]/g, "'");
 
-        if (!word || !sourceWords.has(word) || seen.has(word)) {
+        if (
+          !word ||
+          !sourceWords.has(word) ||
+          seen.has(word)
+        ) {
           return false;
         }
 
@@ -1749,7 +2305,10 @@ JSON dışında açıklama yazma.
         data,
       });
     } catch (error) {
-      logger.error("Reading vocabulary generation error:", error);
+      logger.error(
+        "Reading vocabulary generation error:",
+        error
+      );
 
       const message =
         error instanceof Error ? error.message : "";
@@ -1929,6 +2488,7 @@ JSON dışında açıklama yazma.
       const wordCount = answer
         .trim()
         .split(/\s+/)
+
         .filter(Boolean).length;
 
       const data = {

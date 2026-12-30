@@ -2,7 +2,7 @@
 import { auth } from "../config/firebase";
 
 const AI_SERVER_URL =
-  "http://192.168.1.104:5001/akademikdiluygulamasi/us-central1";
+  "http://192.168.1.105:5001/akademikdiluygulamasi/us-central1";
 
 type AIResponse<T = any> = {
   success: boolean;
@@ -266,7 +266,7 @@ export const aiService = {
     passage: string;
     level: string;
     exam?: string;
-    questionCount?: number;
+    questionCount?: number; //sayı sınırlama buraya koyabilersinn
   }) {
     try {
       if (!params.passage?.trim()) {

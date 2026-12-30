@@ -1,5 +1,4 @@
-
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -24,6 +23,7 @@ type Props = {
 
 type WritingHistoryItem = {
   id: string;
+  examId?: ExamId;
   taskId: string;
   taskTitle: string;
   answer: string;
@@ -31,6 +31,21 @@ type WritingHistoryItem = {
   score?: number | null;
   status?: string;
   createdAt?: unknown;
+};
+
+type WritingTaskItem = WritingTask & {
+  id?: string;
+  level?: string;
+  instructions?: string[];
+};
+
+type WritingDraftItem = {
+  id: string;
+  examId: ExamId;
+  taskId: string;
+  taskTitle: string;
+  answer: string;
+  level?: string;
 };
 
 function getDateLabel(value: unknown): string {
@@ -66,6 +81,25 @@ function getDateLabel(value: unknown): string {
   }
 }
 
+function normalizeAnswer(value: string): string {
+  return value
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLocaleLowerCase("en");
+}
+
+function parseEvaluation(
+  feedback?: string
+): WritingEvaluation | null {
+  if (!feedback) return null;
+
+  try {
+    return JSON.parse(feedback) as WritingEvaluation;
+  } catch {
+    return null;
+  }
+}
+
 export default function WritingScreen({
   userId,
   examId,
@@ -74,10 +108,12 @@ export default function WritingScreen({
 }: Props) {
   const tr = language === "tr";
 
-  const [tasks, setTasks] = useState<WritingTask[]>([]);
+  const [tasks, setTasks] = useState<WritingTaskItem[]>([]);
   const [index, setIndex] = useState(0);
+
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [history, setHistory] = useState<WritingHistoryItem[]>([]);
+
   const [evaluation, setEvaluation] =
     useState<WritingEvaluation | null>(null);
 
@@ -85,45 +121,40 @@ export default function WritingScreen({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    let active = true;
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    async function loadTasks() {
-      setLoading(true);
+  const task = tasks[index] ?? null;
 
-      try {
-        const data = await learningService.getWriting(examId);
+  const taskKey = task
+    ? String(task.id || `writing-${index}`)
+    : "";
 
-        if (active) {
-          setTasks(data);
-          setIndex(0);
-          setDrafts({});
-          setEvaluation(null);
-        }
-      } catch (error) {
-        console.error("Writing tasks loading error:", error);
+  const answer = task ? drafts[taskKey] ?? "" : "";
 
-        if (active) {
-          Alert.alert(
-            tr ? "Hata" : "Error",
-            tr
-              ? "Yazma görevleri yüklenemedi."
-              : "Could not load writing tasks."
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
+  const wordCount = useMemo(() => {
+    const trimmed = answer.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+  }, [answer]);
 
-    loadTasks();
+  const taskHistory = useMemo(() => {
+    if (!task) return [];
 
-    return () => {
-      active = false;
-    };
-  }, [examId, tr]);
+    return history.filter(
+      (item) => item.taskId === taskKey
+    );
+  }, [history, taskKey, task]);
 
-  const loadHistory = async () => {
+  const getTaskInstructions = useCallback((): string => {
+    return (task?.instructions ?? []).join("\n");
+  }, [task]);
+
+  // --------------------------------------------------
+  // FIREBASE HISTORY
+  // --------------------------------------------------
+
+  const loadHistory = useCallback(async () => {
+    if (!userId) return;
+
     setHistoryLoading(true);
 
     try {
@@ -145,32 +176,180 @@ export default function WritingScreen({
     } finally {
       setHistoryLoading(false);
     }
-  };
+  }, [userId, examId, tr]);
+
+  // --------------------------------------------------
+  // FIREBASE DRAFTS
+  // --------------------------------------------------
+
+  const saveDraft = useCallback(
+    async (selectedTask: WritingTaskItem, value: string) => {
+      if (!userId) {
+        throw new Error("Kullanıcı girişi gerekli.");
+      }
+
+      const selectedTaskIndex = tasks.indexOf(selectedTask);
+      const selectedTaskId = String(
+        selectedTask.id ||
+          (selectedTaskIndex >= 0
+            ? `writing-${selectedTaskIndex}`
+            : "")
+      );
+
+      if (!selectedTaskId) {
+        throw new Error("Writing görev kimliği bulunamadı.");
+      }
+
+      const cleanAnswer = value;
+
+      if (!cleanAnswer.trim()) {
+        await learningService.deleteWritingDraft(
+          userId,
+          examId,
+          selectedTaskId
+        );
+
+        return;
+      }
+
+      await learningService.saveWritingDraft(userId, {
+        examId,
+        taskId: selectedTaskId,
+        taskTitle: selectedTask.title,
+        answer: cleanAnswer,
+        level: selectedTask.level || "UNKNOWN",
+      });
+    },
+    [userId, examId, tasks]
+  );
+
+  const saveCurrentDraft = useCallback(async () => {
+    if (!task) return;
+
+    if (draftTimer.current) {
+      clearTimeout(draftTimer.current);
+      draftTimer.current = null;
+    }
+
+    try {
+      await saveDraft(task, answer);
+    } catch (error) {
+      console.error("Writing draft saving error:", error);
+
+      Alert.alert(
+        tr ? "Taslak kaydedilemedi" : "Draft could not be saved",
+        tr
+          ? "Taslağın Firebase'e kaydedilemedi. İnternet bağlantını kontrol et."
+          : "Your draft could not be saved to Firebase. Check your internet connection."
+      );
+
+      throw error;
+    }
+  }, [task, answer, saveDraft, tr]);
+
+  // --------------------------------------------------
+  // LOAD TASKS, DRAFTS AND HISTORY
+  // --------------------------------------------------
 
   useEffect(() => {
-    loadHistory();
-  }, [userId, examId]);
+    let active = true;
 
-  const task = tasks[index];
+    async function loadScreenData() {
+      setLoading(true);
 
-  const taskKey = task
-    ? String((task as WritingTask & { id?: string }).id ?? index)
-    : "";
+      try {
+        const [taskData, draftData, historyData] = await Promise.all([
+          learningService.getWriting(examId),
+          learningService.getWritingDrafts(userId, examId),
+          learningService.getWritingSubmissions(userId, examId),
+        ]);
 
-  const answer = taskKey ? drafts[taskKey] ?? "" : "";
+        if (!active) return;
 
-  const wordCount = useMemo(() => {
-    const trimmed = answer.trim();
-    return trimmed ? trimmed.split(/\s+/).length : 0;
-  }, [answer]);
+        const loadedTasks = taskData as WritingTaskItem[];
+        const loadedDrafts = draftData as WritingDraftItem[];
 
-  const taskHistory = useMemo(() => {
-    if (!task) return [];
+        const draftMap: Record<string, string> = {};
 
-    return history.filter((item) => item.taskId === taskKey);
-  }, [history, task, taskKey]);
+        loadedDrafts.forEach((draft) => {
+          draftMap[draft.taskId] = draft.answer;
+        });
+
+        setTasks(loadedTasks);
+        setDrafts(draftMap);
+        setHistory(historyData as WritingHistoryItem[]);
+
+        // Her açılışta ilk Writing görevinden başla.
+        setIndex(0);
+        setEvaluation(null);
+      } catch (error) {
+        console.error("Writing screen loading error:", error);
+
+        if (active) {
+          Alert.alert(
+            tr ? "Yükleme hatası" : "Loading error",
+            tr
+              ? "Writing görevleri, taslaklar veya geçmiş Firebase üzerinden yüklenemedi."
+              : "Writing tasks, drafts or history could not be loaded from Firebase."
+          );
+
+          setTasks([]);
+          setDrafts({});
+          setHistory([]);
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadScreenData();
+
+    return () => {
+      active = false;
+
+      if (draftTimer.current) {
+        clearTimeout(draftTimer.current);
+        draftTimer.current = null;
+      }
+    };
+  }, [userId, examId, tr]);
+
+  // --------------------------------------------------
+  // AUTOMATIC DRAFT SAVE
+  // --------------------------------------------------
+
+  useEffect(() => {
+    if (!task || loading || !userId) return;
+
+    if (draftTimer.current) {
+      clearTimeout(draftTimer.current);
+    }
+
+    draftTimer.current = setTimeout(async () => {
+      try {
+        await saveDraft(task, answer);
+      } catch (error) {
+        console.error("Automatic writing draft save error:", error);
+      }
+    }, 700);
+
+    return () => {
+      if (draftTimer.current) {
+        clearTimeout(draftTimer.current);
+        draftTimer.current = null;
+      }
+    };
+  }, [answer, task, loading, userId, saveDraft]);
+
+  // --------------------------------------------------
+  // UPDATE ANSWER
+  // --------------------------------------------------
 
   function updateAnswer(value: string) {
+    if (!task || saving) return;
+
     setDrafts((previous) => ({
       ...previous,
       [taskKey]: value,
@@ -179,9 +358,26 @@ export default function WritingScreen({
     setEvaluation(null);
   }
 
-  function getTaskInstructions(): string {
-    return (task?.instructions ?? []).join("\n");
+  // --------------------------------------------------
+  // DUPLICATE SUBMISSION CHECK
+  // --------------------------------------------------
+
+  function findDuplicateSubmission(
+    selectedTaskId: string,
+    submittedAnswer: string
+  ): WritingHistoryItem | undefined {
+    const normalized = normalizeAnswer(submittedAnswer);
+
+    return history.find(
+      (item) =>
+        item.taskId === selectedTaskId &&
+        normalizeAnswer(item.answer) === normalized
+    );
   }
+
+  // --------------------------------------------------
+  // EVALUATE AND SAVE
+  // --------------------------------------------------
 
   async function evaluateAndSave() {
     if (!task || !answer.trim()) {
@@ -191,6 +387,7 @@ export default function WritingScreen({
           ? "Değerlendirme için önce cevabını yazmalısın."
           : "Please write your answer before requesting an evaluation."
       );
+
       return;
     }
 
@@ -201,6 +398,40 @@ export default function WritingScreen({
           ? "Değerlendirme için en az 10 karakter yazmalısın."
           : "Your answer must contain at least 10 characters."
       );
+
+      return;
+    }
+
+    const cleanAnswer = answer.trim();
+
+    const duplicate = findDuplicateSubmission(
+      taskKey,
+      cleanAnswer
+    );
+
+    if (duplicate) {
+      const previousEvaluation = parseEvaluation(
+        duplicate.feedback
+      );
+
+      if (
+        duplicate.status === "EVALUATED" &&
+        previousEvaluation
+      ) {
+        setEvaluation(previousEvaluation);
+      }
+
+      Alert.alert(
+        tr ? "Cevap zaten gönderilmiş" : "Answer already submitted",
+        duplicate.status === "EVALUATED"
+          ? tr
+            ? "Bu cevabı daha önce gönderdin ve değerlendirildi. Aynı cevap tekrar gönderilemez."
+            : "You have already submitted and received an evaluation for this answer. The same answer cannot be submitted again."
+          : tr
+            ? "Bu cevap daha önce kaydedilmiş. Aynı cevabı tekrar göndermek yerine yeni bir cevap yazabilirsin."
+            : "This answer has already been saved. Write a new answer instead of submitting the same one again."
+      );
+
       return;
     }
 
@@ -211,36 +442,57 @@ export default function WritingScreen({
     let evaluationError: unknown = null;
 
     try {
-      result = await aiService.generateWritingEvaluation({
-        exam: examId,
-        level: task.level?.trim() || "UNKNOWN",
-        taskTitle: task.title,
-        taskPrompt: task.description,
-        instructions: getTaskInstructions(),
-        answer: answer.trim(),
-        language,
-      });
-    } catch (error) {
-      evaluationError = error;
-      console.error("Writing AI evaluation error:", error);
-    }
+      // Önce taslağı Firebase'e kaydet.
+      await saveDraft(task, cleanAnswer);
 
-    try {
-      await learningService.saveWritingSubmission(userId, {
+      // Ardından Gemini değerlendirmesini başlat.
+      try {
+        result = await aiService.generateWritingEvaluation({
+          exam: examId,
+          level: task.level?.trim() || "B1",
+          taskTitle: task.title,
+          taskPrompt: task.description,
+          instructions: getTaskInstructions(),
+          answer: cleanAnswer,
+          language,
+        });
+      } catch (error) {
+        evaluationError = error;
+        console.error("Writing AI evaluation error:", error);
+      }
+
+      // Gemini başarısız olsa da cevap Firebase'e kaydedilir.
+      const submissionId =
+        await learningService.saveWritingSubmission(userId, {
+          examId,
+          taskId: taskKey,
+          taskTitle: task.title,
+          answer: cleanAnswer,
+          level: task.level || "UNKNOWN",
+          feedback: result ? JSON.stringify(result) : undefined,
+          score: result ? result.score : undefined,
+          status: result ? "EVALUATED" : "SUBMITTED",
+        });
+
+      if (result) {
+        setEvaluation(result);
+      }
+
+      // Taslak artık gönderilmiş cevap olduğundan silinir.
+      await learningService.deleteWritingDraft(
+        userId,
         examId,
-        taskId: taskKey,
-        taskTitle: task.title,
-        answer: answer.trim(),
-        feedback: result ? JSON.stringify(result) : undefined,
-        score: result ? result.score : undefined,
-        status: result ? "EVALUATED" : "SUBMITTED",
-      });
+        taskKey
+      );
+
+      setDrafts((previous) => ({
+        ...previous,
+        [taskKey]: "",
+      }));
 
       await loadHistory();
 
       if (result) {
-        setEvaluation(result);
-
         Alert.alert(
           tr ? "Değerlendirme tamamlandı" : "Evaluation completed",
           tr
@@ -251,8 +503,8 @@ export default function WritingScreen({
         Alert.alert(
           tr ? "Cevap kaydedildi" : "Answer saved",
           tr
-            ? "Cevabın Firebase'e kaydedildi ancak Gemini değerlendirmesi tamamlanamadı. Daha sonra tekrar deneyebilirsin."
-            : "Your answer was saved to Firebase, but Gemini evaluation failed. You can try again later."
+            ? "Cevabın Firebase'e kaydedildi ancak Gemini değerlendirmesi tamamlanamadı."
+            : "Your answer was saved to Firebase, but Gemini evaluation could not be completed."
         );
 
         if (evaluationError) {
@@ -262,51 +514,87 @@ export default function WritingScreen({
           );
         }
       }
+
+      console.log("Writing submission saved:", submissionId);
     } catch (error) {
-      console.error("Writing submission save error:", error);
+      console.error("Writing submission saving error:", error);
 
       Alert.alert(
         tr ? "Kayıt hatası" : "Save error",
         tr
           ? "Cevabın Firebase'e kaydedilemedi. İnternet bağlantını kontrol edip tekrar dene."
-          : "Your answer could not be saved to Firebase. Check your connection and try again."
+          : "Your answer could not be saved to Firebase. Check your internet connection and try again."
       );
     } finally {
       setSaving(false);
     }
   }
 
-  function nextTask() {
-    if (index < tasks.length - 1) {
-      setIndex((previous) => previous + 1);
+  // --------------------------------------------------
+  // TASK NAVIGATION
+  // --------------------------------------------------
+
+  async function changeTask(nextIndex: number) {
+    if (saving || nextIndex < 0 || nextIndex >= tasks.length) {
+      return;
+    }
+
+    try {
+      await saveCurrentDraft();
+
+      setIndex(nextIndex);
       setEvaluation(null);
-    } else {
+    } catch {
       Alert.alert(
-        tr ? "Tamamlandı" : "Completed",
+        tr ? "Görev değiştirilemedi" : "Task could not be changed",
         tr
-          ? "Görevlerin sonuna geldin. Cevapların kayıtlı taslaklarında duruyor."
-          : "You reached the end of the tasks. Your answers remain in their saved drafts."
+          ? "Önce mevcut cevabının taslağı Firebase'e kaydedilmelidir."
+          : "Your current answer must be saved to Firebase before changing tasks."
       );
     }
   }
 
-  function previousTask() {
-    if (index > 0) {
-      setIndex((previous) => previous - 1);
-      setEvaluation(null);
+  async function nextTask() {
+    if (index >= tasks.length - 1) {
+      Alert.alert(
+        tr ? "Tamamlandı" : "Completed",
+        tr
+          ? "Son Writing görevine ulaştın."
+          : "You have reached the last Writing task."
+      );
+
+      return;
+    }
+
+    await changeTask(index + 1);
+  }
+
+  async function previousTask() {
+    if (index <= 0) return;
+
+    await changeTask(index - 1);
+  }
+
+  async function handleBack() {
+    try {
+      await saveCurrentDraft();
+      onBack();
+    } catch {
+      Alert.alert(
+        tr ? "Taslak kaydedilemedi" : "Draft could not be saved",
+        tr
+          ? "Geri dönmeden önce internet bağlantını kontrol et."
+          : "Check your internet connection before leaving this screen."
+      );
     }
   }
 
-  function showHistoryItem(item: WritingHistoryItem) {
-    let parsedFeedback: WritingEvaluation | null = null;
+  // --------------------------------------------------
+  // HISTORY DETAIL
+  // --------------------------------------------------
 
-    if (item.feedback) {
-      try {
-        parsedFeedback = JSON.parse(item.feedback);
-      } catch {
-        parsedFeedback = null;
-      }
-    }
+  function showHistoryItem(item: WritingHistoryItem) {
+    const parsedFeedback = parseEvaluation(item.feedback);
 
     Alert.alert(
       item.taskTitle,
@@ -334,40 +622,59 @@ export default function WritingScreen({
     );
   }
 
+  // --------------------------------------------------
+  // LOADING
+  // --------------------------------------------------
+
   if (loading) {
     return (
       <View style={styles.center}>
         <ActivityIndicator color="#60A5FA" size="large" />
+
         <Text style={styles.description}>
-          {tr ? "Görevler yükleniyor..." : "Loading tasks..."}
+          {tr
+            ? "Writing görevleri ve taslakların yükleniyor..."
+            : "Loading Writing tasks and drafts..."}
         </Text>
       </View>
     );
   }
 
-  if (!task) {
+  // --------------------------------------------------
+  // EMPTY STATE
+  // --------------------------------------------------
+
+  if (tasks.length === 0 || !task) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.icon}>✍️</Text>
+      <View style={styles.emptyContainer}>
+        <Pressable onPress={onBack}>
+          <Text style={styles.back}>
+            ‹ {tr ? "Geri" : "Back"}
+          </Text>
+        </Pressable>
 
         <Text style={styles.title}>
-          {tr ? "Henüz yazma görevi yok" : "No writing tasks yet"}
+          {tr ? "Yazma Çalışması" : "Writing Practice"}
+        </Text>
+
+        <Text style={styles.emptyTitle}>
+          {tr
+            ? "Henüz yayınlanmış Writing görevi yok."
+            : "There are no published Writing tasks yet."}
         </Text>
 
         <Text style={styles.description}>
           {tr
-            ? "Yönetici yazma görevlerini yüklediğinde burada görünecek."
-            : "Writing tasks will appear here when uploaded by the administrator."}
+            ? "Writing görevleri yönetici panelinden Firebase'e eklenip yayınlandığında burada görünecek."
+            : "Writing tasks will appear here after they are added to Firebase and published from the admin panel."}
         </Text>
-
-        <Pressable style={styles.button} onPress={onBack}>
-          <Text style={styles.buttonText}>
-            {tr ? "Geri Dön" : "Go Back"}
-          </Text>
-        </Pressable>
       </View>
     );
   }
+
+  // --------------------------------------------------
+  // MAIN SCREEN
+  // --------------------------------------------------
 
   return (
     <ScrollView
@@ -375,31 +682,35 @@ export default function WritingScreen({
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <Pressable onPress={onBack}>
-        <Text style={styles.back}>‹ {tr ? "Geri" : "Back"}</Text>
+      <Pressable onPress={handleBack}>
+        <Text style={styles.back}>
+          ‹ {tr ? "Geri" : "Back"}
+        </Text>
       </Pressable>
-
-      <Text style={styles.eyebrow}>WRITING AREA</Text>
 
       <Text style={styles.title}>
         {tr ? "Yazma Çalışması" : "Writing Practice"}
       </Text>
 
-      <Text style={styles.description}>
-        {tr
-          ? "Görevi oku, düşüncelerini İngilizce olarak yaz. Cevabın kaydedilir ve Gemini tarafından değerlendirilir."
-          : "Read the task and express your ideas in English. Your answer is saved and evaluated by Gemini."}
-      </Text>
+    <Text style={styles.description}>
+  {tr
+    ? "Konuyu dikkatlice inceleyin ve düşüncelerinizi İngilizce olarak yazılı bir şekilde ifade edin."
+    : "Review the topic carefully and express your ideas in written English."}
+</Text>
+
+      {/* TASK CARD */}
 
       <View style={styles.card}>
         <Text style={styles.label}>
-          {tr ? "GÖREV" : "WRITING TASK"} · {index + 1}/{tasks.length}
+          {`${tr ? "GÖREV" : "WRITING TASK"} · ${index + 1}/${tasks.length}`}
         </Text>
 
-        <Text style={styles.taskTitle}>{task.title}</Text>
+        <Text style={styles.taskTitle}>
+          {task.title}
+        </Text>
 
         <Text style={styles.level}>
-          {tr ? "Seviye:" : "Level:"} {task.level}
+          {tr ? "Seviye:" : "Level:"} {task.level || "UNKNOWN"}
         </Text>
 
         <Text style={styles.taskDescription}>
@@ -407,12 +718,17 @@ export default function WritingScreen({
         </Text>
 
         {(task.instructions ?? []).map((instruction, i) => (
-          <View key={i} style={styles.instructionRow}>
+          <View key={`${taskKey}-instruction-${i}`} style={styles.instructionRow}>
             <Text style={styles.bullet}>•</Text>
-            <Text style={styles.instruction}>{instruction}</Text>
+
+            <Text style={styles.instruction}>
+              {instruction}
+            </Text>
           </View>
         ))}
       </View>
+
+      {/* ANSWER CARD */}
 
       <View style={styles.card}>
         <Text style={styles.label}>
@@ -425,6 +741,9 @@ export default function WritingScreen({
           textAlignVertical="top"
           value={answer}
           onChangeText={updateAnswer}
+          onBlur={() => {
+            void saveCurrentDraft().catch(() => undefined);
+          }}
           placeholder={
             tr
               ? "İngilizce cevabını buraya yaz..."
@@ -450,19 +769,16 @@ export default function WritingScreen({
             <ActivityIndicator color="#FFFFFF" />
           ) : (
             <Text style={styles.buttonText}>
-              {tr
-                ? "Gemini ile Değerlendir ve Kaydet"
-                : "Evaluate with Gemini and Save"}
-            </Text>
+         {tr
+          ? "Cevabı Gönder ve Analiz Et"
+          : "Submit and Analyze Response"}
+         </Text>
           )}
         </Pressable>
 
-        <Text style={styles.saveInfo}>
-          {tr
-            ? "Cevabın görev değiştirsen de taslak olarak korunur. Değerlendirme isteğinde Firebase'e kaydedilir."
-            : "Your draft is preserved when switching tasks. It is saved to Firebase when you request an evaluation."}
-        </Text>
       </View>
+
+      {/* GEMINI EVALUATION */}
 
       {evaluation && (
         <View style={styles.card}>
@@ -482,7 +798,7 @@ export default function WritingScreen({
             {tr ? "Değerlendirme kriterleri" : "Evaluation criteria"}
           </Text>
 
-          {Object.entries(evaluation.criteria).map(([key, item]) => {
+          {Object.entries(evaluation.criteria ?? {}).map(([key, item]) => {
             const labels: Record<string, string> = {
               grammar: tr ? "Dil bilgisi" : "Grammar",
               vocabulary: tr ? "Kelime kullanımı" : "Vocabulary",
@@ -503,6 +819,7 @@ export default function WritingScreen({
                   <Text style={styles.feedbackTitle}>
                     {labels[key] ?? key}
                   </Text>
+
                   <Text style={styles.feedbackScore}>
                     {item.score}/100
                   </Text>
@@ -522,7 +839,7 @@ export default function WritingScreen({
               </Text>
 
               {evaluation.strengths.map((item, i) => (
-                <Text key={i} style={styles.feedbackText}>
+                <Text key={`strength-${i}`} style={styles.feedbackText}>
                   • {item}
                 </Text>
               ))}
@@ -536,7 +853,7 @@ export default function WritingScreen({
               </Text>
 
               {evaluation.improvements.map((item, i) => (
-                <Text key={i} style={styles.feedbackText}>
+                <Text key={`improvement-${i}`} style={styles.feedbackText}>
                   • {item}
                 </Text>
               ))}
@@ -550,13 +867,15 @@ export default function WritingScreen({
               </Text>
 
               {evaluation.grammarErrors.map((item, i) => (
-                <View key={i} style={styles.feedbackItem}>
+                <View key={`grammar-${i}`} style={styles.feedbackItem}>
                   <Text style={styles.errorText}>
                     {item.original}
                   </Text>
+
                   <Text style={styles.correctText}>
                     {item.correction}
                   </Text>
+
                   <Text style={styles.feedbackText}>
                     {item.explanation}
                   </Text>
@@ -572,13 +891,15 @@ export default function WritingScreen({
               </Text>
 
               {evaluation.vocabularySuggestions.map((item, i) => (
-                <View key={i} style={styles.feedbackItem}>
+                <View key={`vocabulary-${i}`} style={styles.feedbackItem}>
                   <Text style={styles.errorText}>
                     {item.original}
                   </Text>
+
                   <Text style={styles.correctText}>
                     {item.suggestion}
                   </Text>
+
                   <Text style={styles.feedbackText}>
                     {item.explanation}
                   </Text>
@@ -594,13 +915,15 @@ export default function WritingScreen({
               </Text>
 
               {evaluation.correctedSentences.map((item, i) => (
-                <View key={i} style={styles.feedbackItem}>
+                <View key={`corrected-${i}`} style={styles.feedbackItem}>
                   <Text style={styles.errorText}>
                     {item.original}
                   </Text>
+
                   <Text style={styles.correctText}>
                     {item.corrected}
                   </Text>
+
                   <Text style={styles.feedbackText}>
                     {item.explanation}
                   </Text>
@@ -611,13 +934,18 @@ export default function WritingScreen({
         </View>
       )}
 
+      {/* SUBMISSION HISTORY */}
+
       <View style={styles.card}>
         <View style={styles.historyHeader}>
           <Text style={styles.label}>
             {tr ? "ÖNCEKİ CEVAPLARIN" : "PREVIOUS SUBMISSIONS"}
           </Text>
 
-          <Pressable onPress={loadHistory} disabled={historyLoading}>
+          <Pressable
+            onPress={loadHistory}
+            disabled={historyLoading}
+          >
             <Text style={styles.refreshText}>
               {tr ? "Yenile" : "Refresh"}
             </Text>
@@ -661,7 +989,10 @@ export default function WritingScreen({
                 {getDateLabel(item.createdAt)}
               </Text>
 
-              <Text style={styles.historyAnswer} numberOfLines={3}>
+              <Text
+                style={styles.historyAnswer}
+                numberOfLines={3}
+              >
                 {item.answer}
               </Text>
 
@@ -673,14 +1004,16 @@ export default function WritingScreen({
         )}
       </View>
 
+      {/* TASK NAVIGATION */}
+
       <View style={styles.navigationRow}>
         <Pressable
           style={[
             styles.secondaryButton,
-            index === 0 && styles.disabled,
+            (index === 0 || saving) && styles.disabled,
           ]}
           onPress={previousTask}
-          disabled={index === 0}
+          disabled={index === 0 || saving}
         >
           <Text style={styles.secondaryText}>
             {tr ? "Önceki Görev" : "Previous Task"}
@@ -688,8 +1021,12 @@ export default function WritingScreen({
         </Pressable>
 
         <Pressable
-          style={styles.secondaryButton}
+          style={[
+            styles.secondaryButton,
+            saving && styles.disabled,
+          ]}
           onPress={nextTask}
+          disabled={saving}
         >
           <Text style={styles.secondaryText}>
             {tr ? "Sonraki Görev" : "Next Task"}
@@ -699,6 +1036,10 @@ export default function WritingScreen({
     </ScrollView>
   );
 }
+
+// --------------------------------------------------
+// STYLES
+// --------------------------------------------------
 
 const styles = StyleSheet.create({
   container: {
@@ -716,20 +1057,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     padding: 25,
   },
-  icon: {
-    fontSize: 48,
-    marginBottom: 15,
+  emptyContainer: {
+    flex: 1,
+    backgroundColor: "#081426",
+    padding: 20,
+    justifyContent: "center",
   },
   back: {
     color: "#93C5FD",
     fontSize: 16,
     marginBottom: 22,
-  },
-  eyebrow: {
-    color: "#60A5FA",
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 2,
   },
   title: {
     color: "#FFFFFF",
@@ -741,6 +1078,13 @@ const styles = StyleSheet.create({
     color: "#9CAFC7",
     fontSize: 14,
     lineHeight: 22,
+    marginBottom: 10,
+  },
+  emptyTitle: {
+    color: "#FFFFFF",
+    fontSize: 18,
+    fontWeight: "800",
+    marginTop: 20,
     marginBottom: 10,
   },
   card: {
@@ -786,7 +1130,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontSize: 14,
   },
-  input: {
+  input: {  //yazma alanının yüksekliğini artırmak
     minHeight: 220,
     backgroundColor: "#0B1A2E",
     borderWidth: 1,

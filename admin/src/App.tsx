@@ -1,5 +1,4 @@
-﻿
-import { useEffect, useState, type FormEvent } from "react";
+﻿import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -46,8 +45,32 @@ type PdfAnalysisMode = "GENERAL" | "VOCABULARY";
 const AI_SERVER_URL =
   "http://127.0.0.1:5001/akademikdiluygulamasi/us-central1";
 
+const EXAMS = [
+  { value: "YDS", label: "YDS" },
+  { value: "YOKDIL", label: "YÖKDİL" },
+  { value: "IELTS", label: "IELTS" },
+  { value: "TOEFL", label: "TOEFL" },
+  { value: "YKS_DIL", label: "YKS-DİL" },
+  { value: "GENERAL", label: "Genel İngilizce" },
+];
+
+const MODULES = [
+  { value: "VOCABULARY", label: "Vocabulary" },
+  { value: "GRAMMAR", label: "Grammar" },
+  { value: "READING", label: "Reading" },
+  { value: "LISTENING", label: "Listening" },
+  { value: "WRITING", label: "Writing" },
+  { value: "PRACTICE", label: "Practice" },
+];
+
+const LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"];
+
 const styles: Record<string, React.CSSProperties> = {
-  page: { padding: "28px", maxWidth: "1250px", margin: "0 auto" },
+  page: {
+    padding: "28px",
+    maxWidth: "1250px",
+    margin: "0 auto",
+  },
   panel: {
     background: "#fff",
     border: "1px solid #e8e8ef",
@@ -90,31 +113,29 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: "9px",
     marginTop: "8px",
   },
-  muted: { color: "#77758a", lineHeight: 1.7 },
-  tag: {
-    display: "inline-flex",
-    alignItems: "center",
-    background: "#f0edff",
-    color: "#6654d9",
-    borderRadius: "20px",
-    padding: "6px 11px",
-    fontSize: "12px",
-    fontWeight: 600,
-    margin: "4px",
+  muted: {
+    color: "#77758a",
+    lineHeight: 1.7,
+  },
+  filter: {
+    minWidth: "160px",
+    padding: "11px",
+    border: "1px solid #dedbea",
+    borderRadius: "9px",
+    background: "#fff",
   },
 };
 
+function isRecord(value: unknown): value is DataRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function toItems(value: unknown): DataRecord[] {
   if (Array.isArray(value)) {
-    return value.filter(
-      (item): item is DataRecord =>
-        typeof item === "object" && item !== null
-    );
+    return value.filter(isRecord);
   }
 
-  if (typeof value === "object" && value !== null) {
-    return [value as DataRecord];
-  }
+  if (isRecord(value)) return [value];
 
   return [];
 }
@@ -128,15 +149,14 @@ function displayValue(value: unknown): string {
     return value ? "Evet" : "Hayır";
   }
 
-  if (value && typeof value === "object") {
-    const item = value as DataRecord;
+  if (isRecord(value)) {
     return String(
-      item.text ??
-        item.word ??
-        item.term ??
-        item.name ??
-        item.value ??
-        item.meaning ??
+      value.text ??
+        value.word ??
+        value.term ??
+        value.name ??
+        value.value ??
+        value.meaning ??
         "—"
     );
   }
@@ -152,16 +172,20 @@ function getFirst(
   for (const key of keys) {
     const value = item[key];
 
-    if (
-      value !== undefined &&
-      value !== null &&
-      value !== ""
-    ) {
+    if (value !== undefined && value !== null && value !== "") {
       return displayValue(value);
     }
   }
 
   return fallback;
+}
+
+function getList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+
+  return value
+    .map(displayValue)
+    .filter((item) => item !== "—" && item.trim() !== "");
 }
 
 function getTurkishMeaning(word: DataRecord): string {
@@ -187,12 +211,97 @@ function getEnglishDefinition(word: DataRecord): string {
   ]);
 }
 
-function getList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
+function getStatusLabel(status: string): string {
+  switch (status) {
+    case "PENDING_REVIEW":
+      return "Onay bekliyor";
+    case "APPROVED":
+      return "Onaylandı";
+    case "PUBLISHED":
+      return "Yayında";
+    case "ARCHIVED":
+      return "Arşivlendi";
+    case "REJECTED":
+      return "Reddedildi";
+    default:
+      return status;
+  }
+}
 
-  return value
-    .map((item) => displayValue(item))
-    .filter((item) => item !== "—" && item.trim() !== "");
+function getExamLabel(value: unknown): string {
+  return EXAMS.find((item) => item.value === value)?.label ??
+    (typeof value === "string" && value ? value : "Belirtilmedi");
+}
+
+function getModuleLabel(value: unknown): string {
+  return MODULES.find((item) => item.value === value)?.label ??
+    (typeof value === "string" && value ? value : "Belirtilmedi");
+}
+
+function getAiClassification(item: ContentItem): DataRecord {
+  const data = item.data || {};
+  const ai = isRecord(data.aiAnalysis) ? data.aiAnalysis : {};
+
+  return {
+    examId: ai.suggestedExam ?? null,
+    module: ai.suggestedModule ?? null,
+    level: ai.suggestedLevel ?? "UNKNOWN",
+    yokdilField: ai.suggestedYokdilField ?? null,
+    confidence: ai.confidence ?? null,
+    needsAdminConfirmation: ai.needsAdminConfirmation ?? true,
+  };
+}
+
+function getAdminClassification(item: ContentItem): DataRecord | null {
+  const value = item.data?.adminClassification;
+
+  if (!isRecord(value) || value.confirmed !== true) {
+    return null;
+  }
+
+  return value;
+}
+
+function getEffectiveClassification(item: ContentItem): DataRecord {
+  const admin = getAdminClassification(item);
+
+  if (admin) return admin;
+
+  return getAiClassification(item);
+}
+
+function matchesFilters(
+  item: ContentItem,
+  filters: {
+    exam: string;
+    module: string;
+    level: string;
+  }
+): boolean {
+  const classification = getEffectiveClassification(item);
+
+  if (
+    filters.exam &&
+    classification.examId !== filters.exam
+  ) {
+    return false;
+  }
+
+  if (
+    filters.module &&
+    classification.module !== filters.module
+  ) {
+    return false;
+  }
+
+  if (
+    filters.level &&
+    classification.level !== filters.level
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 function DetailSection({
@@ -228,6 +337,48 @@ function EmptyContent({ children }: { children: React.ReactNode }) {
   return <div className="empty-content">{children}</div>;
 }
 
+function ClassificationBadges({ item }: { item: ContentItem }) {
+  const classification = getEffectiveClassification(item);
+  const admin = getAdminClassification(item);
+  const ai = getAiClassification(item);
+
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div
+        style={{
+          display: "flex",
+          gap: 7,
+          flexWrap: "wrap",
+          alignItems: "center",
+        }}
+      >
+        <span className="mini-tag">
+          {getExamLabel(classification.examId)}
+        </span>
+        <span className="mini-tag">
+          {getModuleLabel(classification.module)}
+        </span>
+        <span className="mini-tag">
+          {classification.level || "Seviye belirsiz"}
+        </span>
+
+        {admin ? (
+          <span className="mini-tag">Yönetici onayladı</span>
+        ) : (
+          <span className="mini-tag">AI önerisi · Onay bekliyor</span>
+        )}
+      </div>
+
+      {!admin && (
+        <p className="muted-line" style={{ marginTop: 7 }}>
+          AI önerisi: {getExamLabel(ai.examId)} ·{" "}
+          {getModuleLabel(ai.module)} · {ai.level || "Belirsiz"}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
@@ -239,30 +390,25 @@ function App() {
 
   const [section, setSection] = useState<Section>("overview");
 
-  // GENEL PDF
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState("");
 
-  // YALNIZCA KELİME PDF
   const [selectedVocabularyFile, setSelectedVocabularyFile] =
     useState<File | null>(null);
   const [vocabularyAnalyzing, setVocabularyAnalyzing] = useState(false);
   const [vocabularyAnalysisError, setVocabularyAnalysisError] =
     useState("");
 
-  // ORTAK ANALİZ SONUCU
   const [analysisResult, setAnalysisResult] =
     useState<ContentItem | null>(null);
 
-  // LISTENING
   const [selectedListeningFile, setSelectedListeningFile] =
     useState<File | null>(null);
   const [listeningUploading, setListeningUploading] = useState(false);
   const [listeningError, setListeningError] = useState("");
   const [listeningSuccess, setListeningSuccess] = useState("");
 
-  // FIRESTORE İÇERİKLERİ
   const [pendingItems, setPendingItems] = useState<ContentItem[]>([]);
   const [libraryItems, setLibraryItems] = useState<ContentItem[]>([]);
   const [archivedItems, setArchivedItems] = useState<ContentItem[]>([]);
@@ -270,6 +416,7 @@ function App() {
   const [contentLoading, setContentLoading] = useState(false);
   const [contentError, setContentError] = useState("");
   const [classificationSaving, setClassificationSaving] = useState(false);
+
   const [classificationDraft, setClassificationDraft] = useState({
     itemId: "",
     examId: "",
@@ -278,7 +425,11 @@ function App() {
     yokdilField: "",
   });
 
-  // YÖNETİCİ OTURUMU
+  const [filters, setFilters] = useState({
+    exam: "",
+    module: "",
+    level: "",
+  });
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
@@ -317,8 +468,6 @@ function App() {
     return unsubscribe;
   }, []);
 
-  // FIRESTORE İÇERİKLERİ
-
   useEffect(() => {
     if (!user) return;
 
@@ -351,13 +500,12 @@ function App() {
       } catch (err: unknown) {
         if (cancelled) return;
 
-        const message =
-          err instanceof Error
-            ? err.message
-            : "İçerikler yüklenirken bir hata oluştu.";
-
         setContentError(
-          `Firestore içerikleri yüklenemedi: ${message}`
+          `Firestore içerikleri yüklenemedi: ${
+            err instanceof Error
+              ? err.message
+              : "Bilinmeyen hata"
+          }`
         );
       } finally {
         if (!cancelled) setContentLoading(false);
@@ -371,7 +519,20 @@ function App() {
     };
   }, [user]);
 
-  // GİRİŞ
+  const filteredPendingItems = useMemo(
+    () => pendingItems.filter((item) => matchesFilters(item, filters)),
+    [pendingItems, filters]
+  );
+
+  const filteredLibraryItems = useMemo(
+    () => libraryItems.filter((item) => matchesFilters(item, filters)),
+    [libraryItems, filters]
+  );
+
+  const filteredArchivedItems = useMemo(
+    () => archivedItems.filter((item) => matchesFilters(item, filters)),
+    [archivedItems, filters]
+  );
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -386,8 +547,7 @@ function App() {
         password
       );
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "";
+      const message = err instanceof Error ? err.message : "";
 
       if (message.includes("invalid-credential")) {
         setError("E-posta veya şifre hatalı.");
@@ -413,21 +573,17 @@ function App() {
     setContentError("");
   };
 
-  // PDF DOSYA OKUMA
-
   const fileToBase64 = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
       const reader = new FileReader();
 
       reader.onload = () => {
-        const result = reader.result;
-
-        if (typeof result !== "string") {
+        if (typeof reader.result !== "string") {
           reject(new Error("Dosya okunamadı."));
           return;
         }
 
-        resolve(result);
+        resolve(reader.result);
       };
 
       reader.onerror = () =>
@@ -435,8 +591,6 @@ function App() {
 
       reader.readAsDataURL(file);
     });
-
-  // GENEL PDF SEÇİMİ
 
   const handleFileChange = (file?: File) => {
     setAnalysisError("");
@@ -457,17 +611,13 @@ function App() {
     }
 
     if (file.size > 7 * 1024 * 1024) {
-      setAnalysisError(
-        "Bu yükleme sürümünde PDF boyutu en fazla 7 MB olabilir."
-      );
+      setAnalysisError("PDF boyutu en fazla 7 MB olabilir.");
       setSelectedFile(null);
       return;
     }
 
     setSelectedFile(file);
   };
-
-  // KELİME PDF SEÇİMİ
 
   const handleVocabularyFileChange = (file?: File) => {
     setVocabularyAnalysisError("");
@@ -482,9 +632,7 @@ function App() {
       file.type !== "application/pdf" &&
       !file.name.toLowerCase().endsWith(".pdf")
     ) {
-      setVocabularyAnalysisError(
-        "Lütfen yalnızca PDF dosyası seç."
-      );
+      setVocabularyAnalysisError("Lütfen yalnızca PDF dosyası seç.");
       setSelectedVocabularyFile(null);
       return;
     }
@@ -499,9 +647,6 @@ function App() {
 
     setSelectedVocabularyFile(file);
   };
-
-  // ORTAK GEMINI PDF ANALİZİ
-  // GENERAL ve VOCABULARY modları ayrı gönderilir.
 
   const analyzePdf = async (
     file: File,
@@ -551,13 +696,12 @@ function App() {
         );
       }
 
-      if (!result.data || typeof result.data !== "object") {
+      if (!isRecord(result.data)) {
         throw new Error(
           "AI sunucusu geçerli bir içerik verisi döndürmedi."
         );
       }
 
-      // Kelime modunda boş kelime listesi kabul edilmez.
       if (isVocabularyMode) {
         const vocabulary = Array.isArray(result.data.vocabulary)
           ? result.data.vocabulary
@@ -565,16 +709,16 @@ function App() {
 
         if (vocabulary.length === 0) {
           throw new Error(
-            "Bu PDF dosyasından kelime kaydı çıkarılamadı. PDF'nin kelime listesi içerdiğini kontrol et."
+            "Bu PDF dosyasından kelime kaydı çıkarılamadı."
           );
         }
       }
 
-      // Her iki analiz de mevcut Firestore kayıt ve onay sistemini kullanır.
       const savedItem = await saveAnalyzedPdf(
         file.name,
         result.data,
-        user.email || user.uid
+        user.email || user.uid,
+        analysisMode
       );
 
       setAnalysisResult(savedItem);
@@ -593,9 +737,7 @@ function App() {
       setSection("analysis");
     } catch (err: unknown) {
       const message =
-        err instanceof Error
-          ? err.message
-          : "PDF analiz edilemedi.";
+        err instanceof Error ? err.message : "PDF analiz edilemedi.";
 
       const friendlyMessage = message.includes("Failed to fetch")
         ? "AI sunucusuna ulaşılamadı. Firebase Functions Emulator çalışıyor mu kontrol et."
@@ -616,16 +758,16 @@ function App() {
   };
 
   const handleAnalyzePdf = async () => {
-    if (!selectedFile) return;
-    await analyzePdf(selectedFile, "GENERAL");
+    if (selectedFile) {
+      await analyzePdf(selectedFile, "GENERAL");
+    }
   };
 
   const handleAnalyzeVocabularyPdf = async () => {
-    if (!selectedVocabularyFile) return;
-    await analyzePdf(selectedVocabularyFile, "VOCABULARY");
+    if (selectedVocabularyFile) {
+      await analyzePdf(selectedVocabularyFile, "VOCABULARY");
+    }
   };
-
-  // LISTENING WAV / MP3 YÜKLEME
 
   const handleListeningFileChange = (file?: File) => {
     setListeningError("");
@@ -636,11 +778,9 @@ function App() {
       return;
     }
 
-    const fileName = file.name.toLowerCase();
-    const isWav = fileName.endsWith(".wav");
-    const isMp3 = fileName.endsWith(".mp3");
+    const name = file.name.toLowerCase();
 
-    if (!isWav && !isMp3) {
+    if (!name.endsWith(".wav") && !name.endsWith(".mp3")) {
       setListeningError("Lütfen WAV veya MP3 ses dosyası seçin.");
       setSelectedListeningFile(null);
       return;
@@ -675,31 +815,23 @@ function App() {
         .toLowerCase()
         .endsWith(".mp3");
 
-      const audioContentType = isMp3
-        ? "audio/mpeg"
-        : "audio/wav";
-
       const { data, error } = await supabase.storage
         .from("listening-audio")
         .upload(storagePath, selectedListeningFile, {
-          contentType: audioContentType,
+          contentType: isMp3 ? "audio/mpeg" : "audio/wav",
           upsert: false,
         });
 
       if (error) {
-        throw new Error(
-          `Supabase ses yükleme hatası: ${error.message}`
-        );
+        throw new Error(`Supabase ses yükleme hatası: ${error.message}`);
       }
 
       const { data: publicData } = supabase.storage
         .from("listening-audio")
         .getPublicUrl(data.path);
 
-      const audioUrl = publicData.publicUrl;
-
       const savedItem = await saveListeningContent(
-        audioUrl,
+        publicData.publicUrl,
         storagePath,
         selectedListeningFile.name,
         user.email || user.uid
@@ -725,7 +857,19 @@ function App() {
     }
   };
 
-  // ONAYLAMA
+  const replaceItemInLists = (updatedItem: ContentItem) => {
+    const replace = (items: ContentItem[]) =>
+      items.map((item) =>
+        item.id === updatedItem.id ? updatedItem : item
+      );
+
+    setPendingItems(replace);
+    setLibraryItems(replace);
+    setArchivedItems(replace);
+    setAnalysisResult((current) =>
+      current?.id === updatedItem.id ? updatedItem : current
+    );
+  };
 
   const approveItem = async (item: ContentItem) => {
     if (!user) return;
@@ -738,7 +882,7 @@ function App() {
         user.email || user.uid
       );
 
-      const approvedItem: ContentItem = {
+      const updatedItem: ContentItem = {
         ...item,
         status: "APPROVED",
       };
@@ -748,21 +892,20 @@ function App() {
       );
 
       setLibraryItems((previous) => [
-        approvedItem,
+        updatedItem,
         ...previous.filter((entry) => entry.id !== item.id),
       ]);
 
-      setAnalysisResult(approvedItem);
+      setAnalysisResult(updatedItem);
       setSection("library");
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Bilinmeyen hata";
-
-      setContentError(`İçerik onaylanamadı: ${message}`);
+      setContentError(
+        `İçerik onaylanamadı: ${
+          err instanceof Error ? err.message : "Bilinmeyen hata"
+        }`
+      );
     }
   };
-
-  // REDDETME
 
   const rejectItem = async (item: ContentItem) => {
     if (!user) return;
@@ -780,14 +923,13 @@ function App() {
         setAnalysisResult(null);
       }
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Bilinmeyen hata";
-
-      setContentError(`İçerik reddedilemedi: ${message}`);
+      setContentError(
+        `İçerik reddedilemedi: ${
+          err instanceof Error ? err.message : "Bilinmeyen hata"
+        }`
+      );
     }
   };
-
-  // YAYIMLAMA
 
   const publishItem = async (item: ContentItem) => {
     setContentError("");
@@ -795,28 +937,27 @@ function App() {
     try {
       await publishAdminContent(item.id);
 
-      const publishedItem: ContentItem = {
+      const updatedItem: ContentItem = {
         ...item,
         status: "PUBLISHED",
       };
 
       setLibraryItems((previous) => [
-        publishedItem,
+        updatedItem,
         ...previous.filter((entry) => entry.id !== item.id),
       ]);
 
-      if (analysisResult?.id === item.id) {
-        setAnalysisResult(publishedItem);
-      }
+      setAnalysisResult((current) =>
+        current?.id === item.id ? updatedItem : current
+      );
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Bilinmeyen hata";
-
-      setContentError(`İçerik yayımlanamadı: ${message}`);
+      setContentError(
+        `İçerik yayımlanamadı: ${
+          err instanceof Error ? err.message : "Bilinmeyen hata"
+        }`
+      );
     }
   };
-
-  // ARŞİVLEME
 
   const archiveItem = async (item: ContentItem) => {
     const confirmed = window.confirm(
@@ -830,7 +971,7 @@ function App() {
     try {
       await archiveAdminContent(item.id);
 
-      const archivedItem: ContentItem = {
+      const updatedItem: ContentItem = {
         ...item,
         status: "ARCHIVED",
       };
@@ -844,22 +985,21 @@ function App() {
       );
 
       setArchivedItems((previous) => [
-        archivedItem,
+        updatedItem,
         ...previous.filter((entry) => entry.id !== item.id),
       ]);
 
-      if (analysisResult?.id === item.id) {
-        setAnalysisResult(archivedItem);
-      }
+      setAnalysisResult((current) =>
+        current?.id === item.id ? updatedItem : current
+      );
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Bilinmeyen hata";
-
-      setContentError(`İçerik arşivlenemedi: ${message}`);
+      setContentError(
+        `İçerik arşivlenemedi: ${
+          err instanceof Error ? err.message : "Bilinmeyen hata"
+        }`
+      );
     }
   };
-
-  // ARŞİVDEN GERİ YÜKLEME
 
   const restoreItem = async (item: ContentItem) => {
     setContentError("");
@@ -867,7 +1007,7 @@ function App() {
     try {
       await restoreAdminContent(item.id);
 
-      const restoredItem: ContentItem = {
+      const updatedItem: ContentItem = {
         ...item,
         status: "APPROVED",
       };
@@ -877,22 +1017,21 @@ function App() {
       );
 
       setLibraryItems((previous) => [
-        restoredItem,
+        updatedItem,
         ...previous.filter((entry) => entry.id !== item.id),
       ]);
 
-      if (analysisResult?.id === item.id) {
-        setAnalysisResult(restoredItem);
-      }
+      setAnalysisResult((current) =>
+        current?.id === item.id ? updatedItem : current
+      );
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Bilinmeyen hata";
-
-      setContentError(`İçerik geri yüklenemedi: ${message}`);
+      setContentError(
+        `İçerik geri yüklenemedi: ${
+          err instanceof Error ? err.message : "Bilinmeyen hata"
+        }`
+      );
     }
   };
-
-  // KALICI SİLME
 
   const deleteItem = async (item: ContentItem) => {
     const confirmed = window.confirm(
@@ -922,25 +1061,27 @@ function App() {
         setAnalysisResult(null);
       }
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Bilinmeyen hata";
-
-      setContentError(`İçerik silinemedi: ${message}`);
+      setContentError(
+        `İçerik silinemedi: ${
+          err instanceof Error ? err.message : "Bilinmeyen hata"
+        }`
+      );
     }
   };
 
   useEffect(() => {
     if (!analysisResult) return;
 
-    const classification = (analysisResult.data?.classification ||
-      {}) as DataRecord;
+    const admin = getAdminClassification(analysisResult);
+    const ai = getAiClassification(analysisResult);
+    const initial = admin ?? ai;
 
     setClassificationDraft({
       itemId: analysisResult.id,
-      examId: String(classification.examId || ""),
-      module: String(classification.module || ""),
-      level: String(classification.level || "UNKNOWN"),
-      yokdilField: String(classification.yokdilField || ""),
+      examId: String(initial.examId || ""),
+      module: String(initial.module || ""),
+      level: String(initial.level || "UNKNOWN"),
+      yokdilField: String(initial.yokdilField || ""),
     });
   }, [analysisResult]);
 
@@ -956,27 +1097,36 @@ function App() {
         module: classificationDraft.module,
         level: classificationDraft.level,
         yokdilField: classificationDraft.yokdilField || null,
+        confirmedBy: user?.email || user?.uid || "admin",
       });
+
+      const updatedAdminClassification = {
+        examId: classificationDraft.examId,
+        module: classificationDraft.module,
+        level: classificationDraft.level,
+        yokdilField:
+          classificationDraft.examId === "YOKDIL"
+            ? classificationDraft.yokdilField
+            : null,
+        confirmed: true,
+        confirmedBy: user?.email || user?.uid || "admin",
+        confirmedAt: Date.now(),
+      };
 
       const nextData = {
         ...item.data,
-        detectedModules: Array.from(
-          new Set([
-            classificationDraft.module,
-            ...(Array.isArray(item.data.detectedModules)
-              ? item.data.detectedModules
-              : []),
-          ])
-        ),
+        examId: classificationDraft.examId,
+        module: classificationDraft.module,
+        level: classificationDraft.level,
+        yokdilField: updatedAdminClassification.yokdilField,
+        detectedModules: [classificationDraft.module],
+        adminClassification: updatedAdminClassification,
         classification: {
           ...(item.data.classification || {}),
           examId: classificationDraft.examId,
           module: classificationDraft.module,
           level: classificationDraft.level,
-          yokdilField:
-            classificationDraft.examId === "YOKDIL"
-              ? classificationDraft.yokdilField
-              : null,
+          yokdilField: updatedAdminClassification.yokdilField,
           needsAdminConfirmation: false,
         },
       };
@@ -986,15 +1136,7 @@ function App() {
         data: nextData,
       };
 
-      const replaceItem = (entries: ContentItem[]) =>
-        entries.map((entry) =>
-          entry.id === item.id ? updatedItem : entry
-        );
-
-      setAnalysisResult(updatedItem);
-      setPendingItems(replaceItem);
-      setLibraryItems(replaceItem);
-      setArchivedItems(replaceItem);
+      replaceItemInLists(updatedItem);
     } catch (err: unknown) {
       setContentError(
         err instanceof Error
@@ -1005,8 +1147,6 @@ function App() {
       setClassificationSaving(false);
     }
   };
-
-  // SAYFA GEÇİŞLERİ
 
   const openSection = (next: Section) => {
     setSection(next);
@@ -1022,11 +1162,11 @@ function App() {
     }
   };
 
-  // İÇERİK DETAY EKRANI
-
   const renderItemDetails = (item: ContentItem) => {
-    const data = (item.data || {}) as DataRecord;
-    const classification = (data.classification || {}) as DataRecord;
+    const data = item.data || {};
+    const classification = data.classification || {};
+    const aiClassification = getAiClassification(item);
+    const adminClassification = getAdminClassification(item);
     const qualityReport = analyzeContentQuality(data);
 
     const vocabulary = toItems(data.vocabulary);
@@ -1045,7 +1185,7 @@ function App() {
       <div className="analysis-result">
         <div className="result-heading">
           <div>
-            <span className="eyebrow">PDF İÇERİK RAPORU</span>
+            <span className="eyebrow">İÇERİK İNCELEME RAPORU</span>
             <h2>{data.title || item.fileName}</h2>
             <p>
               {data.summary ||
@@ -1054,21 +1194,13 @@ function App() {
           </div>
 
           <span className={`status-badge status-${item.status.toLowerCase()}`}>
-            {item.status === "PENDING_REVIEW"
-              ? "Onay bekliyor"
-              : item.status === "APPROVED"
-                ? "Onaylandı"
-                : item.status === "PUBLISHED"
-                  ? "Yayında"
-                  : item.status === "ARCHIVED"
-                    ? "Arşivlendi"
-                    : item.status}
+            {getStatusLabel(item.status)}
           </span>
         </div>
 
         <div className="result-meta">
           <span>Dosya: {item.fileName}</span>
-          <span>Durum: {item.status}</span>
+          <span>Durum: {getStatusLabel(item.status)}</span>
         </div>
 
         <div className="quality-card">
@@ -1094,19 +1226,15 @@ function App() {
               <strong>{qualityReport.errors}</strong>
               <span>Hata</span>
             </div>
-
             <div>
               <strong>{qualityReport.warnings}</strong>
               <span>Uyarı</span>
             </div>
-
             <div>
               <strong>
                 {qualityReport.classificationConfidence === null
                   ? "—"
-                  : `%${Math.round(
-                      qualityReport.classificationConfidence
-                    )}`}
+                  : `%${Math.round(qualityReport.classificationConfidence)}`}
               </strong>
               <span>Sınıflandırma güveni</span>
             </div>
@@ -1146,91 +1274,65 @@ function App() {
         <DetailSection
           title="Kelimeler"
           count={vocabulary.length}
-          description="Akademik kelimeler, Türkçe anlamları, İngilizce açıklamaları, eş anlamlıları ve kullanımları."
+          description="Akademik kelimeler, Türkçe anlamları ve İngilizce açıklamaları."
         >
           {vocabulary.length === 0 ? (
-            <EmptyContent>
-              PDF içerisinden kelime kaydı çıkarılmadı.
-            </EmptyContent>
+            <EmptyContent>PDF içerisinden kelime kaydı çıkarılmadı.</EmptyContent>
           ) : (
             <div className="vocabulary-list">
-              {vocabulary.map((word, index) => {
-                const synonyms = getList(word.synonyms);
-                const collocations = getList(word.collocations);
-                const examples = getList(word.examples);
+              {vocabulary.map((word, index) => (
+                <article className="vocabulary-card" key={index}>
+                  <div className="vocabulary-title">
+                    <h4>{getFirst(word, ["word", "term", "english"])}</h4>
+                    {word.level && (
+                      <span className="mini-tag">{word.level}</span>
+                    )}
+                  </div>
 
-                const turkishMeaning = getTurkishMeaning(word);
-                const englishDefinition = getEnglishDefinition(word);
-
-                return (
-                  <article className="vocabulary-card" key={index}>
-                    <div className="vocabulary-title">
-                      <div>
-                        <h4>
-                          {getFirst(word, ["word", "term", "english"])}
-                        </h4>
-                      </div>
-
-                      {word.level && (
-                        <span className="mini-tag">{word.level}</span>
-                      )}
+                  <div className="vocabulary-meanings">
+                    <div className="content-field">
+                      <strong>Türkçe anlamı</strong>
+                      <p>{getTurkishMeaning(word)}</p>
                     </div>
 
-                    <div className="vocabulary-meanings">
-                      <div className="content-field">
-                        <strong>Türkçe anlamı</strong>
-                        <p>
-                          {turkishMeaning !== "—"
-                            ? turkishMeaning
-                            : "Türkçe anlam çıkarılmadı."}
-                        </p>
-                      </div>
-
-                      <div className="content-field">
-                        <strong>İngilizce açıklaması</strong>
-                        <p>
-                          {englishDefinition !== "—"
-                            ? englishDefinition
-                            : "İngilizce açıklama çıkarılmadı."}
-                        </p>
-                      </div>
+                    <div className="content-field">
+                      <strong>İngilizce açıklaması</strong>
+                      <p>{getEnglishDefinition(word)}</p>
                     </div>
+                  </div>
 
-                    {synonyms.length > 0 && (
-                      <div className="content-field">
-                        <strong>Eş anlamlılar</strong>
-                        <div className="inline-tags">
-                          {synonyms.map((value, i) => (
-                            <span key={i}>{value}</span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {collocations.length > 0 && (
-                      <div className="content-field">
-                        <strong>Collocation’lar</strong>
-                        <div className="inline-tags">
-                          {collocations.map((value, i) => (
-                            <span key={i}>{value}</span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {examples.length > 0 && (
-                      <div className="content-field">
-                        <strong>Örnek kullanımlar</strong>
-                        {examples.map((example, i) => (
-                          <p className="example-line" key={i}>
-                            {example}
-                          </p>
+                  {getList(word.synonyms).length > 0 && (
+                    <div className="content-field">
+                      <strong>Eş anlamlılar</strong>
+                      <div className="inline-tags">
+                        {getList(word.synonyms).map((value, i) => (
+                          <span key={i}>{value}</span>
                         ))}
                       </div>
-                    )}
-                  </article>
-                );
-              })}
+                    </div>
+                  )}
+
+                  {getList(word.collocations).length > 0 && (
+                    <div className="content-field">
+                      <strong>Collocation’lar</strong>
+                      <div className="inline-tags">
+                        {getList(word.collocations).map((value, i) => (
+                          <span key={i}>{value}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {getList(word.examples).length > 0 && (
+                    <div className="content-field">
+                      <strong>Örnek kullanımlar</strong>
+                      {getList(word.examples).map((example, i) => (
+                        <p className="example-line" key={i}>{example}</p>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              ))}
             </div>
           )}
         </DetailSection>
@@ -1238,12 +1340,10 @@ function App() {
         <DetailSection
           title="Reading"
           count={readingItems.length}
-          description="Okuma parçalarının tam metni, kaynak sayfası ve ilgili soruları."
+          description="Okuma parçalarının metinleri ve ilgili soruları."
         >
           {readingItems.length === 0 ? (
-            <EmptyContent>
-              PDF içerisinden okuma metni çıkarılmadı.
-            </EmptyContent>
+            <EmptyContent>PDF içerisinden okuma metni çıkarılmadı.</EmptyContent>
           ) : (
             <div className="reading-list">
               {readingItems.map((reading, index) => {
@@ -1251,28 +1351,14 @@ function App() {
 
                 return (
                   <article className="reading-card" key={index}>
-                    <div className="reading-card-heading">
-                      <div>
-                        <span className="eyebrow">
-                          OKUMA PARÇASI {index + 1}
-                        </span>
-                        <h4>
-                          {getFirst(
-                            reading,
-                            ["title", "heading", "topic"],
-                            `Okuma metni ${index + 1}`
-                          )}
-                        </h4>
-                      </div>
-
-                      <span className="mini-tag">
-                        Kaynak sayfa:{" "}
-                        {getFirst(
-                          reading,
-                          ["sourcePage", "page", "pageNumber", "source_page"]
-                        )}
-                      </span>
-                    </div>
+                    <span className="eyebrow">OKUMA PARÇASI {index + 1}</span>
+                    <h4>
+                      {getFirst(
+                        reading,
+                        ["title", "heading", "topic"],
+                        `Okuma metni ${index + 1}`
+                      )}
+                    </h4>
 
                     {reading.summary && (
                       <p className="reading-summary">
@@ -1288,49 +1374,28 @@ function App() {
                       )}
                     </div>
 
-                    {readingQuestions.length > 0 && (
-                      <div className="reading-questions">
-                        <h5>Bu metne ait sorular</h5>
-
-                        {readingQuestions.map((question, qIndex) => (
-                          <div className="embedded-question" key={qIndex}>
-                            <strong>
-                              {qIndex + 1}.{" "}
-                              {getFirst(
-                                question,
-                                ["question", "text", "prompt"],
-                                "Soru metni bulunamadı."
-                              )}
-                            </strong>
-
-                            {getList(question.options).length > 0 && (
-                              <ul>
-                                {getList(question.options).map(
-                                  (option, optionIndex) => (
-                                    <li key={optionIndex}>{option}</li>
-                                  )
-                                )}
-                              </ul>
-                            )}
-
-                            <p>
-                              Cevap:{" "}
-                              {getFirst(
-                                question,
-                                ["correctAnswer", "answer", "correct_answer"],
-                                "Cevap anahtarı PDF'de bulunamadı."
-                              )}
-                            </p>
-
-                            {question.explanation && (
-                              <p className="muted-line">
-                                Açıklama: {displayValue(question.explanation)}
-                              </p>
-                            )}
-                          </div>
-                        ))}
+                    {readingQuestions.map((question, qIndex) => (
+                      <div className="embedded-question" key={qIndex}>
+                        <strong>
+                          {qIndex + 1}.{" "}
+                          {getFirst(question, ["question", "text", "prompt"])}
+                        </strong>
+                        {getList(question.options).length > 0 && (
+                          <ul>
+                            {getList(question.options).map((option, i) => (
+                              <li key={i}>{option}</li>
+                            ))}
+                          </ul>
+                        )}
+                        <p>
+                          Cevap:{" "}
+                          {getFirst(
+                            question,
+                            ["correctAnswer", "answer", "correct_answer"]
+                          )}
+                        </p>
                       </div>
-                    )}
+                    ))}
                   </article>
                 );
               })}
@@ -1341,27 +1406,19 @@ function App() {
         <DetailSection
           title="Soru bankası"
           count={questions.length}
-          description="Sınav formatındaki sorular, seçenekler, cevap anahtarları ve açıklamalar."
+          description="Sorular, seçenekler, cevap anahtarları ve açıklamalar."
         >
           {questions.length === 0 ? (
-            <EmptyContent>
-              PDF içerisinden bağımsız soru kaydı çıkarılmadı.
-            </EmptyContent>
+            <EmptyContent>PDF içerisinden bağımsız soru kaydı çıkarılmadı.</EmptyContent>
           ) : (
             <div className="question-list">
               {questions.map((question, index) => (
                 <article className="question-card" key={index}>
                   <div className="question-card-top">
                     <span className="mini-tag">
-                      {getFirst(
-                        question,
-                        ["type", "questionType", "category"],
-                        "Soru"
-                      )}
+                      {getFirst(question, ["type", "questionType", "category"], "Soru")}
                     </span>
-                    <span className="question-number">
-                      Soru {index + 1}
-                    </span>
+                    <span className="question-number">Soru {index + 1}</span>
                   </div>
 
                   <h4>
@@ -1374,14 +1431,12 @@ function App() {
 
                   {getList(question.options).length > 0 ? (
                     <ol className="option-list" type="A">
-                      {getList(question.options).map((option, optionIndex) => (
-                        <li key={optionIndex}>{option}</li>
+                      {getList(question.options).map((option, i) => (
+                        <li key={i}>{option}</li>
                       ))}
                     </ol>
                   ) : (
-                    <p className="missing-info">
-                      Bu soru için seçenek çıkarılmadı.
-                    </p>
+                    <p className="missing-info">Seçenek çıkarılmadı.</p>
                   )}
 
                   <div className="answer-box">
@@ -1389,8 +1444,7 @@ function App() {
                     <p>
                       {getFirst(
                         question,
-                        ["correctAnswer", "answer", "correct_answer"],
-                        "Cevap anahtarı PDF'de bulunamadı."
+                        ["correctAnswer", "answer", "correct_answer"]
                       )}
                     </p>
                   </div>
@@ -1400,8 +1454,7 @@ function App() {
                     <p>
                       {getFirst(
                         question,
-                        ["explanation", "solution", "answerExplanation"],
-                        "Bu soru için açıklama çıkarılmadı."
+                        ["explanation", "solution", "answerExplanation"]
                       )}
                     </p>
                   </div>
@@ -1414,31 +1467,24 @@ function App() {
         <DetailSection
           title="Çeviri çalışmaları"
           count={translationTasks.length}
-          description="Kaynak cümle veya paragraf ile PDF'de yer alan orijinal çeviri."
+          description="Kaynak cümle veya paragraf ile orijinal çeviri."
         >
           {translationTasks.length === 0 ? (
-            <EmptyContent>
-              PDF içerisinden çeviri görevi çıkarılmadı.
-            </EmptyContent>
+            <EmptyContent>PDF içerisinden çeviri görevi çıkarılmadı.</EmptyContent>
           ) : (
             <div className="translation-list">
               {translationTasks.map((task, index) => (
                 <article className="translation-card" key={index}>
-                  <span className="eyebrow">
-                    ÇEVİRİ GÖREVİ {index + 1}
-                  </span>
-
+                  <span className="eyebrow">ÇEVİRİ GÖREVİ {index + 1}</span>
                   <div className="translation-column">
                     <strong>Kaynak metin</strong>
                     <p>
                       {getFirst(
                         task,
-                        ["sourceText", "originalText", "text", "source"],
-                        "Kaynak metin bulunamadı."
+                        ["sourceText", "originalText", "text", "source"]
                       )}
                     </p>
                   </div>
-
                   <div className="translation-column translation-answer">
                     <strong>Orijinal çeviri</strong>
                     <p>
@@ -1450,17 +1496,10 @@ function App() {
                           "translatedText",
                           "answer",
                           "turkishTranslation",
-                        ],
-                        "PDF'de orijinal çeviri bulunamadı."
+                        ]
                       )}
                     </p>
                   </div>
-
-                  {task.direction && (
-                    <span className="mini-tag">
-                      Yön: {displayValue(task.direction)}
-                    </span>
-                  )}
                 </article>
               ))}
             </div>
@@ -1470,57 +1509,38 @@ function App() {
         <DetailSection
           title="Writing görevleri"
           count={writingTasks.length}
-          description="Yazma görevlerinin yönergeleri, beklenen içerik ve kelime sınırları."
+          description="Yazma görevlerinin yönergeleri ve kelime sınırları."
         >
           {writingTasks.length === 0 ? (
-            <EmptyContent>
-              PDF içerisinden Writing görevi çıkarılmadı.
-            </EmptyContent>
+            <EmptyContent>PDF içerisinden Writing görevi çıkarılmadı.</EmptyContent>
           ) : (
             <div className="writing-list">
               {writingTasks.map((task, index) => (
                 <article className="writing-card" key={index}>
-                  <span className="eyebrow">
-                    WRITING GÖREVİ {index + 1}
-                  </span>
-
+                  <span className="eyebrow">WRITING GÖREVİ {index + 1}</span>
                   <h4>
-                    {getFirst(
-                      task,
-                      ["title", "taskType", "type"],
-                      "Yazma görevi"
-                    )}
+                    {getFirst(task, ["title", "taskType", "type"], "Yazma görevi")}
                   </h4>
-
                   <div className="content-field">
                     <strong>Görev yönergesi</strong>
                     <p>
                       {getFirst(
                         task,
-                        ["prompt", "instruction", "task", "description"],
-                        "Görev yönergesi bulunamadı."
+                        ["prompt", "instruction", "task", "description"]
                       )}
                     </p>
                   </div>
-
                   <div className="word-limit-row">
                     <div>
                       <span>Minimum kelime</span>
                       <strong>
-                        {getFirst(
-                          task,
-                          ["minWords", "minimumWords", "wordLimitMin"]
-                        )}
+                        {getFirst(task, ["minWords", "minimumWords", "wordLimitMin"])}
                       </strong>
                     </div>
-
                     <div>
                       <span>Maksimum kelime</span>
                       <strong>
-                        {getFirst(
-                          task,
-                          ["maxWords", "maximumWords", "wordLimitMax"]
-                        )}
+                        {getFirst(task, ["maxWords", "maximumWords", "wordLimitMax"])}
                       </strong>
                     </div>
                   </div>
@@ -1531,12 +1551,45 @@ function App() {
         </DetailSection>
 
         <DetailSection
-          title="İçerik sınıflandırması"
-          description="AI tarafından önerilen sınıflandırmayı yönetici olarak kontrol et."
+          title="Sınıflandırma"
+          description="AI önerisi ve yönetici tarafından onaylanan sınıflandırma ayrı saklanır."
         >
           <div className="classification-grid">
+            <div className="classification-item">
+              <span>AI sınav önerisi</span>
+              <strong>{getExamLabel(aiClassification.examId)}</strong>
+            </div>
+            <div className="classification-item">
+              <span>AI modül önerisi</span>
+              <strong>{getModuleLabel(aiClassification.module)}</strong>
+            </div>
+            <div className="classification-item">
+              <span>AI seviye önerisi</span>
+              <strong>{aiClassification.level || "Belirsiz"}</strong>
+            </div>
+            <div className="classification-item">
+              <span>AI güven oranı</span>
+              <strong>
+                {typeof aiClassification.confidence === "number"
+                  ? `%${Math.round(
+                      aiClassification.confidence > 1
+                        ? aiClassification.confidence
+                        : aiClassification.confidence * 100
+                    )}`
+                  : "Belirtilmedi"}
+              </strong>
+            </div>
+          </div>
+
+          <div className="classification-warning" style={{ marginTop: 12 }}>
+            {adminClassification
+              ? `Yönetici sınıflandırması onaylandı. Onaylayan: ${adminClassification.confirmedBy || "Yönetici"}`
+              : "Henüz yönetici sınıflandırması kaydedilmedi. İçeriği yayımlamak için aşağıdaki alanları doldurup kaydet."}
+          </div>
+
+          <div className="classification-grid" style={{ marginTop: 16 }}>
             <label className="classification-item">
-              <span>Sınav</span>
+              <span>Yönetici sınav seçimi</span>
               <select
                 value={
                   classificationDraft.itemId === item.id
@@ -1551,18 +1604,17 @@ function App() {
                   }))
                 }
               >
-                <option value="">Seç</option>
-                <option value="YDS">YDS</option>
-                <option value="YOKDIL">YÖKDİL</option>
-                <option value="IELTS">IELTS</option>
-                <option value="TOEFL">TOEFL</option>
-                <option value="YKS_DIL">YKS-DİL</option>
-                <option value="GENERAL">Genel İngilizce</option>
+                <option value="">Sınav seç</option>
+                {EXAMS.map((exam) => (
+                  <option key={exam.value} value={exam.value}>
+                    {exam.label}
+                  </option>
+                ))}
               </select>
             </label>
 
             <label className="classification-item">
-              <span>Modül</span>
+              <span>Yönetici modül seçimi</span>
               <select
                 value={
                   classificationDraft.itemId === item.id
@@ -1577,18 +1629,17 @@ function App() {
                   }))
                 }
               >
-                <option value="">Seç</option>
-                <option value="VOCABULARY">Vocabulary</option>
-                <option value="GRAMMAR">Grammar</option>
-                <option value="READING">Reading</option>
-                <option value="LISTENING">Listening</option>
-                <option value="WRITING">Writing</option>
-                <option value="PRACTICE">Practice</option>
+                <option value="">Modül seç</option>
+                {MODULES.map((module) => (
+                  <option key={module.value} value={module.value}>
+                    {module.label}
+                  </option>
+                ))}
               </select>
             </label>
 
             <label className="classification-item">
-              <span>Seviye</span>
+              <span>Yönetici seviye seçimi</span>
               <select
                 value={
                   classificationDraft.itemId === item.id
@@ -1604,12 +1655,11 @@ function App() {
                 }
               >
                 <option value="UNKNOWN">Belirsiz</option>
-                <option value="A1">A1</option>
-                <option value="A2">A2</option>
-                <option value="B1">B1</option>
-                <option value="B2">B2</option>
-                <option value="C1">C1</option>
-                <option value="C2">C2</option>
+                {LEVELS.map((level) => (
+                  <option key={level} value={level}>
+                    {level}
+                  </option>
+                ))}
               </select>
             </label>
 
@@ -1629,7 +1679,7 @@ function App() {
                   }))
                 }
               >
-                <option value="">Seç</option>
+                <option value="">Alan seç</option>
                 <option value="SCIENCE">Fen</option>
                 <option value="HEALTH">Sağlık</option>
                 <option value="SOCIAL">Sosyal</option>
@@ -1645,24 +1695,17 @@ function App() {
           >
             {classificationSaving
               ? "Kaydediliyor..."
-              : "Sınav ve seviyeyi kaydet"}
+              : "Yönetici sınıflandırmasını kaydet"}
           </button>
 
           {detectedModules.length > 0 && (
-            <div className="content-field">
+            <div className="content-field" style={{ marginTop: 15 }}>
               <strong>AI tarafından tespit edilen modüller</strong>
               <div className="inline-tags">
                 {detectedModules.map((module, index) => (
                   <span key={index}>{module}</span>
                 ))}
               </div>
-            </div>
-          )}
-
-          {classification.needsAdminConfirmation && (
-            <div className="classification-warning">
-              Sınıflandırma AI tarafından kesinleştirilemedi. Sınav,
-              modül, seviye ve YÖKDİL alanını onaylamadan önce kontrol et.
             </div>
           )}
         </DetailSection>
@@ -1687,7 +1730,6 @@ function App() {
               >
                 İçeriği onayla
               </button>
-
               <button
                 style={styles.danger}
                 onClick={() => void rejectItem(item)}
@@ -1736,7 +1778,202 @@ function App() {
     );
   };
 
-  // YÜKLENİYOR
+  const renderFilters = () => (
+    <div
+      style={{
+        ...styles.panel,
+        display: "flex",
+        flexWrap: "wrap",
+        gap: 12,
+        alignItems: "end",
+      }}
+    >
+      <label style={{ flex: "1 1 170px" }}>
+        <span>Sınava göre filtrele</span>
+        <select
+          style={styles.filter}
+          value={filters.exam}
+          onChange={(event) =>
+            setFilters((current) => ({
+              ...current,
+              exam: event.target.value,
+            }))
+          }
+        >
+          <option value="">Tüm sınavlar</option>
+          {EXAMS.map((exam) => (
+            <option key={exam.value} value={exam.value}>
+              {exam.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label style={{ flex: "1 1 170px" }}>
+        <span>Modüle göre filtrele</span>
+        <select
+          style={styles.filter}
+          value={filters.module}
+          onChange={(event) =>
+            setFilters((current) => ({
+              ...current,
+              module: event.target.value,
+            }))
+          }
+        >
+          <option value="">Tüm modüller</option>
+          {MODULES.map((module) => (
+            <option key={module.value} value={module.value}>
+              {module.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label style={{ flex: "1 1 140px" }}>
+        <span>Seviyeye göre filtrele</span>
+        <select
+          style={styles.filter}
+          value={filters.level}
+          onChange={(event) =>
+            setFilters((current) => ({
+              ...current,
+              level: event.target.value,
+            }))
+          }
+        >
+          <option value="">Tüm seviyeler</option>
+          {LEVELS.map((level) => (
+            <option key={level} value={level}>
+              {level}
+            </option>
+          ))}
+          <option value="UNKNOWN">Belirsiz</option>
+        </select>
+      </label>
+
+      <button
+        style={styles.secondary}
+        onClick={() =>
+          setFilters({ exam: "", module: "", level: "" })
+        }
+      >
+        Filtreleri temizle
+      </button>
+    </div>
+  );
+
+  const renderContentCard = (
+    item: ContentItem,
+    mode: "pending" | "library" | "archive"
+  ) => {
+    const report = analyzeContentQuality(item.data);
+
+    return (
+      <div className="content-list-card" key={item.id}>
+        <div className="content-list-top">
+          <div>
+            <span className="eyebrow">
+              {mode === "pending"
+                ? "İNCELEME BEKLİYOR"
+                : mode === "archive"
+                  ? "ARŞİVLENMİŞ İÇERİK"
+                  : "İÇERİK KAYDI"}
+            </span>
+            <h3>{item.data.title || item.fileName}</h3>
+            <p>{item.fileName}</p>
+          </div>
+
+          <span className={`status-badge status-${item.status.toLowerCase()}`}>
+            {getStatusLabel(item.status)}
+          </span>
+        </div>
+
+        <p className="content-list-summary">
+          {item.data.summary || "Özet bulunamadı."}
+        </p>
+
+        <ClassificationBadges item={item} />
+
+        {mode === "pending" && (
+          <div className="review-stats">
+            <span>
+              Kalite puanı: <strong>{report.score}/100</strong>
+            </span>
+            <span>
+              Hata: <strong>{report.errors}</strong>
+            </span>
+            <span>
+              Uyarı: <strong>{report.warnings}</strong>
+            </span>
+          </div>
+        )}
+
+        <div className="content-list-actions">
+          <button
+            style={styles.secondary}
+            onClick={() => {
+              setAnalysisResult(item);
+              setSection("analysis");
+            }}
+          >
+            Ayrıntılı incele
+          </button>
+
+          {mode === "pending" && (
+            <>
+              <button
+                style={styles.button}
+                onClick={() => void approveItem(item)}
+              >
+                Onayla
+              </button>
+              <button
+                style={styles.danger}
+                onClick={() => void rejectItem(item)}
+              >
+                Reddet
+              </button>
+            </>
+          )}
+
+          {mode === "library" && item.status === "APPROVED" && (
+            <button
+              style={styles.button}
+              onClick={() => void publishItem(item)}
+            >
+              Öğrencilere yayımla
+            </button>
+          )}
+
+          {mode === "library" && (
+            <button
+              style={styles.secondary}
+              onClick={() => void archiveItem(item)}
+            >
+              Arşivle
+            </button>
+          )}
+
+          {mode === "archive" && (
+            <button
+              style={styles.button}
+              onClick={() => void restoreItem(item)}
+            >
+              Geri yükle
+            </button>
+          )}
+
+          <button
+            style={styles.danger}
+            onClick={() => void deleteItem(item)}
+          >
+            {mode === "pending" ? "Kalıcı sil" : "Sil"}
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   if (checking) {
     return (
@@ -1748,8 +1985,6 @@ function App() {
     );
   }
 
-  // GİRİŞ EKRANI
-
   if (!user) {
     return (
       <main className="login-page">
@@ -1759,7 +1994,6 @@ function App() {
         <section className="login-card">
           <div className="brand">
             <div className="brand-logo">AD</div>
-
             <div>
               <div className="brand-name">Akademik Dil</div>
               <div className="brand-caption">YÖNETİM SİSTEMİ</div>
@@ -1777,7 +2011,6 @@ function App() {
 
           <form onSubmit={handleLogin} className="login-form">
             <label htmlFor="email">E-posta adresi</label>
-
             <input
               id="email"
               type="email"
@@ -1789,7 +2022,6 @@ function App() {
             />
 
             <label htmlFor="password">Şifre</label>
-
             <input
               id="password"
               type="password"
@@ -1800,9 +2032,7 @@ function App() {
               required
             />
 
-            {error && (
-              <div className="alert error-alert">{error}</div>
-            )}
+            {error && <div className="alert error-alert">{error}</div>}
 
             {denied && (
               <div className="alert error-alert">
@@ -1810,14 +2040,8 @@ function App() {
               </div>
             )}
 
-            <button
-              className="login-button"
-              type="submit"
-              disabled={loading}
-            >
-              {loading
-                ? "Giriş yapılıyor..."
-                : "Yönetici olarak giriş yap"}
+            <button className="login-button" type="submit" disabled={loading}>
+              {loading ? "Giriş yapılıyor..." : "Yönetici olarak giriş yap"}
               {!loading && <span>→</span>}
             </button>
           </form>
@@ -1834,8 +2058,6 @@ function App() {
       </main>
     );
   }
-
-  // MENÜLER
 
   const navItems: {
     id: Section;
@@ -1857,14 +2079,11 @@ function App() {
     library: "İçerik Kütüphanesi",
   };
 
-  // ANA PANEL
-
   return (
     <main className="dashboard">
       <aside className="sidebar">
         <div className="brand sidebar-brand">
           <div className="brand-logo">AD</div>
-
           <div>
             <div className="brand-name">Akademik Dil</div>
             <div className="brand-caption">YÖNETİM PANELİ</div>
@@ -1876,18 +2095,15 @@ function App() {
         {navItems.map((item) => (
           <button
             key={item.id}
-            className={`sidebar-item ${
-              section === item.id ? "active" : ""
-            }`}
+            className={`sidebar-item ${section === item.id ? "active" : ""}`}
             onClick={() => openSection(item.id)}
           >
             <span>{item.icon}</span>
             {item.label}
 
-            {item.id === "approvals" &&
-              pendingItems.length > 0 && (
-                <small>{pendingItems.length}</small>
-              )}
+            {item.id === "approvals" && pendingItems.length > 0 && (
+              <small>{pendingItems.length}</small>
+            )}
           </button>
         ))}
 
@@ -1944,8 +2160,6 @@ function App() {
           </div>
         )}
 
-        {/* GENEL BAKIŞ */}
-
         {section === "overview" && (
           <div style={styles.page}>
             <div className="welcome-banner">
@@ -1953,16 +2167,13 @@ function App() {
                 <span className="eyebrow light-eyebrow">
                   AKADEMİK DİL YÖNETİMİ
                 </span>
-
                 <h2>Akademik içeriklerini yönet.</h2>
-
                 <p>
                   PDF kaynaklarını yükle, AI tarafından çıkarılan
                   eğitim materyallerini incele ve onayladıklarını
                   öğrencilere yayımla.
                 </p>
               </div>
-
               <div className="banner-symbol">✦</div>
             </div>
 
@@ -1981,9 +2192,7 @@ function App() {
                 <div className="card-icon purple">⇧</div>
                 <span className="card-tag">İÇERİK EKLEME</span>
                 <h3>PDF yükleme</h3>
-                <p>
-                  Akademik PDF kaynağını seç ve içerik analizini başlat.
-                </p>
+                <p>Akademik PDF kaynağını seç ve içerik analizini başlat.</p>
                 <strong>PDF yüklemeye git →</strong>
               </button>
 
@@ -1994,9 +2203,7 @@ function App() {
                 <div className="card-icon blue">✧</div>
                 <span className="card-tag">AI ANALİZİ</span>
                 <h3>Analiz sonuçları</h3>
-                <p>
-                  Kelimeleri, reading metinlerini, soruları ve çevirileri incele.
-                </p>
+                <p>Kelimeleri, Reading metinlerini, soruları ve çevirileri incele.</p>
                 <strong>Analizleri görüntüle →</strong>
               </button>
 
@@ -2007,39 +2214,29 @@ function App() {
                 <div className="card-icon green">✓</div>
                 <span className="card-tag">YÖNETİCİ ONAYI</span>
                 <h3>İçerik onayı</h3>
-                <p>
-                  AI tarafından çıkarılan materyalleri kontrol et ve onayla.
-                </p>
-                <strong>
-                  {pendingItems.length} bekleyen içerik →
-                </strong>
+                <p>AI tarafından çıkarılan materyalleri kontrol et ve onayla.</p>
+                <strong>{pendingItems.length} bekleyen içerik →</strong>
               </button>
             </div>
 
             <div className="summary-panel">
               <h3>Yönetim özeti</h3>
-
               <div className="summary-grid">
                 <div>
                   <strong>{pendingItems.length}</strong>
                   <span>Onay bekleyen</span>
                 </div>
-
                 <div>
                   <strong>{libraryItems.length}</strong>
                   <span>Kütüphanedeki içerik</span>
                 </div>
-
                 <div>
                   <strong>{archivedItems.length}</strong>
                   <span>Arşivlenmiş içerik</span>
                 </div>
-
                 <div>
                   <strong>
-                    {pendingItems.length +
-                      libraryItems.length +
-                      archivedItems.length}
+                    {pendingItems.length + libraryItems.length + archivedItems.length}
                   </strong>
                   <span>Toplam kayıt</span>
                 </div>
@@ -2047,8 +2244,6 @@ function App() {
             </div>
           </div>
         )}
-
-        {/* PDF YÜKLEME */}
 
         {section === "upload" && (
           <div style={styles.page}>
@@ -2063,15 +2258,12 @@ function App() {
                 </p>
               </div>
 
-              {/* GENEL PDF YÜKLEME */}
-
               <div className="upload-card">
                 <div className="upload-icon">↑</div>
                 <h3>Genel akademik PDF</h3>
                 <p>
-                  Reading, soru bankası, çeviri, Writing ve diğer
-                  akademik içerikleri içeren PDF dosyalarını seç.
-                  Yalnızca PDF kabul edilir; sınır 7 MB.
+                  Reading, soru bankası, çeviri, Writing ve diğer akademik
+                  içerikleri içeren PDF dosyalarını seç. Sınır 7 MB.
                 </p>
 
                 <label className="file-picker" htmlFor="pdf-file">
@@ -2099,9 +2291,7 @@ function App() {
                 )}
 
                 {analysisError && (
-                  <div className="alert error-alert">
-                    {analysisError}
-                  </div>
+                  <div className="alert error-alert">{analysisError}</div>
                 )}
 
                 <button
@@ -2109,9 +2299,7 @@ function App() {
                   disabled={!selectedFile || analyzing || vocabularyAnalyzing}
                   onClick={() => void handleAnalyzePdf()}
                 >
-                  {analyzing
-                    ? "Analiz devam ediyor..."
-                    : "Genel PDF analizini başlat"}
+                  {analyzing ? "Analiz devam ediyor..." : "Genel PDF analizini başlat"}
                 </button>
 
                 {analyzing && (
@@ -2121,7 +2309,6 @@ function App() {
                       <strong>Genel PDF analiz ediliyor</strong>
                       <p>
                         Gemini belgedeki akademik içerikleri inceliyor.
-                        Dosya boyutuna göre birkaç dakika sürebilir.
                         İşlem tamamlanana kadar bu sayfayı kapatma.
                       </p>
                     </div>
@@ -2129,16 +2316,12 @@ function App() {
                 )}
               </div>
 
-              {/* SADECE KELİME PDF YÜKLEME */}
-
               <div className="upload-card">
                 <div className="upload-icon">Aa</div>
                 <h3>Yalnızca kelime listesi PDF</h3>
                 <p>
-                  Bu alanı İngilizce kelime listeleri için kullan.
-                  AI yalnızca PDF'deki kelime kayıtlarını çıkarmak üzere
-                  çalıştırılır. Reading, soru veya başka modül içeriği
-                  oluşturulması istenmez.
+                  Bu alan İngilizce kelime listeleri içindir. AI yalnızca
+                  PDF'deki kelime kayıtlarını çıkarır.
                 </p>
 
                 <label
@@ -2194,14 +2377,13 @@ function App() {
                     <div>
                       <strong>Kelime listesi çıkarılıyor</strong>
                       <p>
-                        Gemini yalnızca PDF içindeki kelime kayıtlarını
-                        analiz ediyor. İşlem tamamlanana kadar sayfayı kapatma.
+                        Gemini yalnızca PDF içindeki kelime kayıtlarını analiz ediyor.
                       </p>
                     </div>
                   </div>
                 )}
 
-                <div className="content-field" style={{ marginTop: "16px" }}>
+                <div className="content-field" style={{ marginTop: 16 }}>
                   <strong>Çıkarılacak alanlar</strong>
                   <div className="inline-tags">
                     <span>İngilizce kelime</span>
@@ -2216,13 +2398,11 @@ function App() {
                 </div>
               </div>
 
-              {/* LISTENING YÜKLEME */}
-
               <div className="upload-card">
                 <div className="upload-icon">♫</div>
                 <h3>Listening ses dosyası yükle</h3>
                 <p>
-                  B1 Listening WAV veya MP3 dosyasını Supabase Storage'a yükleyin.
+                  WAV veya MP3 dosyasını Supabase Storage'a yükleyin.
                   İçerik önce yönetici onayına gönderilir.
                 </p>
 
@@ -2255,15 +2435,11 @@ function App() {
                 )}
 
                 {listeningError && (
-                  <div className="alert error-alert">
-                    {listeningError}
-                  </div>
+                  <div className="alert error-alert">{listeningError}</div>
                 )}
 
                 {listeningSuccess && (
-                  <div className="alert success-alert">
-                    {listeningSuccess}
-                  </div>
+                  <div className="alert success-alert">{listeningSuccess}</div>
                 )}
 
                 <button
@@ -2279,7 +2455,6 @@ function App() {
 
               <div className="upload-process">
                 <h3>Analizden sonra neler incelenecek?</h3>
-
                 <div className="process-grid">
                   <div><span>01</span> Kelimeler</div>
                   <div><span>02</span> Reading metinleri</div>
@@ -2288,17 +2463,13 @@ function App() {
                   <div><span>05</span> Writing görevleri</div>
                   <div><span>06</span> Sınıflandırma</div>
                 </div>
-
                 <p>
-                  AI çıktıları doğrudan yayımlanmaz. Önce yönetici
-                  incelemesine kaydedilir.
+                  AI çıktıları doğrudan yayımlanmaz. Önce yönetici incelemesine kaydedilir.
                 </p>
               </div>
             </div>
           </div>
         )}
-
-        {/* ANALİZ SONUÇLARI */}
 
         {section === "analysis" && (
           <div style={styles.page}>
@@ -2306,9 +2477,8 @@ function App() {
               <span className="eyebrow">AI İÇERİK İNCELEMESİ</span>
               <h2>PDF analiz sonuçları</h2>
               <p>
-                Belgeden çıkarılan kelimeleri, okuma metinlerini,
-                soruları, çevirileri ve yazma görevlerini inceleyin.
-                İçerikler yönetici onayından sonra yayımlanır.
+                Belgeden çıkarılan kelimeleri, okuma metinlerini, soruları,
+                çevirileri ve yazma görevlerini inceleyin.
               </p>
             </div>
 
@@ -2319,8 +2489,7 @@ function App() {
                 <div className="empty-state-icon">✧</div>
                 <h3>Henüz analiz sonucu yok</h3>
                 <p>
-                  İncelemek için önce bir PDF kaynağı yükleyip analiz
-                  işlemini başlatmalısın.
+                  İncelemek için önce bir PDF kaynağı yükleyip analiz işlemini başlat.
                 </p>
                 <button
                   className="primary-action"
@@ -2333,93 +2502,38 @@ function App() {
           </div>
         )}
 
-        {/* ONAY BEKLEYENLER */}
-
         {section === "approvals" && (
           <div style={styles.page}>
             <div className="page-intro">
               <span className="eyebrow">YÖNETİCİ İNCELEMESİ</span>
               <h2>Onay bekleyen içerikler</h2>
               <p>
-                AI tarafından çıkarılan içerikleri incele. Uygun
-                bulduklarını onaylayarak içerik kütüphanesine aktar.
+                AI tarafından çıkarılan içerikleri incele. Uygun bulduklarını
+                onaylayarak içerik kütüphanesine aktar.
               </p>
             </div>
 
-            {pendingItems.length === 0 && (
+            {renderFilters()}
+
+            <p style={styles.muted}>
+              Filtreye uyan {filteredPendingItems.length} içerik bulundu.
+            </p>
+
+            {filteredPendingItems.length === 0 ? (
               <div className="empty-state">
                 <div className="empty-state-icon">✓</div>
                 <h3>Bekleyen içerik bulunmuyor</h3>
-                <p>Yeni PDF analizleri burada listelenecek.</p>
+                <p>
+                  Seçili filtrelerle eşleşen içerik yok veya henüz yeni PDF analizi yapılmadı.
+                </p>
               </div>
+            ) : (
+              filteredPendingItems.map((item) =>
+                renderContentCard(item, "pending")
+              )
             )}
-
-            {pendingItems.map((item) => {
-              const report = analyzeContentQuality(item.data);
-
-              return (
-                <div className="content-list-card" key={item.id}>
-                  <div className="content-list-top">
-                    <div>
-                      <span className="eyebrow">İNCELEME BEKLİYOR</span>
-                      <h3>{item.data.title || item.fileName}</h3>
-                      <p>{item.fileName}</p>
-                    </div>
-
-                    <span className="status-badge status-pending_review">
-                      Onay bekliyor
-                    </span>
-                  </div>
-
-                  <p className="content-list-summary">
-                    {item.data.summary || "Özet bulunamadı."}
-                  </p>
-
-                  <div className="review-stats">
-                    <span>Kalite puanı: <strong>{report.score}/100</strong></span>
-                    <span>Hata: <strong>{report.errors}</strong></span>
-                    <span>Uyarı: <strong>{report.warnings}</strong></span>
-                  </div>
-
-                  <div className="content-list-actions">
-                    <button
-                      style={styles.secondary}
-                      onClick={() => {
-                        setAnalysisResult(item);
-                        setSection("analysis");
-                      }}
-                    >
-                      Ayrıntılı incele
-                    </button>
-
-                    <button
-                      style={styles.button}
-                      onClick={() => void approveItem(item)}
-                    >
-                      Onayla
-                    </button>
-
-                    <button
-                      style={styles.danger}
-                      onClick={() => void rejectItem(item)}
-                    >
-                      Reddet
-                    </button>
-
-                    <button
-                      style={styles.danger}
-                      onClick={() => void deleteItem(item)}
-                    >
-                      Kalıcı sil
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
           </div>
         )}
-
-        {/* KÜTÜPHANE VE ARŞİV */}
 
         {section === "library" && (
           <div style={styles.page}>
@@ -2427,72 +2541,25 @@ function App() {
               <span className="eyebrow">İÇERİK YÖNETİMİ</span>
               <h2>İçerik kütüphanesi</h2>
               <p>
-                Onaylanan ve yayımlanan akademik içerikleri buradan
-                yönetebilirsin.
+                Onaylanan ve yayımlanan akademik içerikleri buradan yönetebilirsin.
               </p>
             </div>
 
-            {libraryItems.length === 0 && (
+            {renderFilters()}
+
+            <p style={styles.muted}>
+              Filtreye uyan {filteredLibraryItems.length} aktif kütüphane kaydı.
+            </p>
+
+            {filteredLibraryItems.length === 0 ? (
               <div className="empty-state compact-empty">
-                Henüz onaylanmış içerik bulunmuyor.
+                Seçili filtrelerle eşleşen onaylanmış içerik bulunmuyor.
               </div>
+            ) : (
+              filteredLibraryItems.map((item) =>
+                renderContentCard(item, "library")
+              )
             )}
-
-            {libraryItems.map((item) => (
-              <div className="content-list-card" key={item.id}>
-                <div className="content-list-top">
-                  <div>
-                    <h3>{item.data.title || item.fileName}</h3>
-                    <p>{item.fileName}</p>
-                  </div>
-
-                  <span
-                    className={`status-badge status-${item.status.toLowerCase()}`}
-                  >
-                    {item.status === "PUBLISHED" ? "Yayında" : "Onaylandı"}
-                  </span>
-                </div>
-
-                <p className="content-list-summary">
-                  {item.data.summary || "Özet bulunamadı."}
-                </p>
-
-                <div className="content-list-actions">
-                  <button
-                    style={styles.secondary}
-                    onClick={() => {
-                      setAnalysisResult(item);
-                      setSection("analysis");
-                    }}
-                  >
-                    İçeriği incele
-                  </button>
-
-                  {item.status === "APPROVED" && (
-                    <button
-                      style={styles.button}
-                      onClick={() => void publishItem(item)}
-                    >
-                      Öğrencilere yayımla
-                    </button>
-                  )}
-
-                  <button
-                    style={styles.secondary}
-                    onClick={() => void archiveItem(item)}
-                  >
-                    Arşivle
-                  </button>
-
-                  <button
-                    style={styles.danger}
-                    onClick={() => void deleteItem(item)}
-                  >
-                    Sil
-                  </button>
-                </div>
-              </div>
-            ))}
 
             <div className="archive-section">
               <div className="page-intro">
@@ -2503,52 +2570,19 @@ function App() {
                 </p>
               </div>
 
-              {archivedItems.length === 0 && (
+              <p style={styles.muted}>
+                Filtreye uyan {filteredArchivedItems.length} arşiv kaydı.
+              </p>
+
+              {filteredArchivedItems.length === 0 ? (
                 <div className="empty-state compact-empty">
-                  Henüz arşivlenmiş içerik bulunmuyor.
+                  Seçili filtrelerle eşleşen arşivlenmiş içerik bulunmuyor.
                 </div>
+              ) : (
+                filteredArchivedItems.map((item) =>
+                  renderContentCard(item, "archive")
+                )
               )}
-
-              {archivedItems.map((item) => (
-                <div className="content-list-card archived-card" key={item.id}>
-                  <div className="content-list-top">
-                    <div>
-                      <h3>{item.data.title || item.fileName}</h3>
-                      <p>{item.fileName}</p>
-                    </div>
-
-                    <span className="status-badge status-archived">
-                      Arşivlendi
-                    </span>
-                  </div>
-
-                  <div className="content-list-actions">
-                    <button
-                      style={styles.secondary}
-                      onClick={() => {
-                        setAnalysisResult(item);
-                        setSection("analysis");
-                      }}
-                    >
-                      İçeriği incele
-                    </button>
-
-                    <button
-                      style={styles.button}
-                      onClick={() => void restoreItem(item)}
-                    >
-                      Geri yükle
-                    </button>
-
-                    <button
-                      style={styles.danger}
-                      onClick={() => void deleteItem(item)}
-                    >
-                      Kalıcı sil
-                    </button>
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
         )}

@@ -1,0 +1,7120 @@
+﻿ACADEMIC ENGLISH - PROJECT SOURCE REVIEW
+
+
+==================================================
+FILE: src\App.tsx
+==================================================
+[FILE NOT FOUND]
+
+
+==================================================
+FILE: src\screens\WritingScreen.tsx
+==================================================
+
+import React, { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+import type { ExamId, Language, WritingTask } from "../types";
+import { learningService } from "../services";
+
+type Props = {
+  userId: string;
+  examId: ExamId;
+  language: Language;
+  onBack: () => void;
+};
+
+export default function WritingScreen({
+  userId,
+  examId,
+  language,
+  onBack,
+}: Props) {
+  const tr = language === "tr";
+
+  const [tasks, setTasks] = useState<WritingTask[]>([]);
+  const [index, setIndex] = useState(0);
+  const [answer, setAnswer] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadTasks() {
+      try {
+        const data = await learningService.getWriting(examId);
+        if (active) setTasks(data);
+      } catch {
+        Alert.alert(
+          tr ? "Hata" : "Error",
+          tr ? "Yazma gÃ¶revleri yÃ¼klenemedi." : "Could not load writing tasks."
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadTasks();
+    return () => { active = false; };
+  }, [examId, tr]);
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator color="#60A5FA" size="large" />
+        <Text style={styles.description}>
+          {tr ? "GÃ¶revler yÃ¼kleniyor..." : "Loading tasks..."}
+        </Text>
+      </View>
+    );
+  }
+
+  const task = tasks[index];
+
+  if (!task) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.icon}>âœï¸</Text>
+        <Text style={styles.title}>
+          {tr ? "HenÃ¼z yazma gÃ¶revi yok" : "No writing tasks yet"}
+        </Text>
+        <Text style={styles.description}>
+          {tr
+            ? "YÃ¶netici yazma gÃ¶revlerini yÃ¼klediÄŸinde burada gÃ¶rÃ¼necek."
+            : "Writing tasks will appear here when uploaded by the administrator."}
+        </Text>
+        <Pressable style={styles.button} onPress={onBack}>
+          <Text style={styles.buttonText}>
+            {tr ? "Geri DÃ¶n" : "Go Back"}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  function nextTask() {
+    if (index < tasks.length - 1) {
+      setIndex(index + 1);
+      setAnswer("");
+    } else {
+      Alert.alert(
+        tr ? "TamamlandÄ±" : "Completed",
+        tr ? "GÃ¶revlerin sonuna geldin." : "You reached the end of the tasks."
+      );
+    }
+  }
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <Pressable onPress={onBack}>
+        <Text style={styles.back}>â€¹ {tr ? "Geri" : "Back"}</Text>
+      </Pressable>
+
+      <Text style={styles.eyebrow}>WRITING AREA</Text>
+      <Text style={styles.title}>
+        {tr ? "Yazma Ã‡alÄ±ÅŸmasÄ±" : "Writing Practice"}
+      </Text>
+      <Text style={styles.description}>
+        {tr
+          ? "GÃ¶revi oku, dÃ¼ÅŸÃ¼ncelerini Ä°ngilizce olarak yaz."
+          : "Read the task and express your ideas in English."}
+      </Text>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>
+          {tr ? "GÃ–REV" : "WRITING TASK"} Â· {index + 1}/{tasks.length}
+        </Text>
+        <Text style={styles.taskTitle}>{task.title}</Text>
+        <Text style={styles.level}>
+          {tr ? "Seviye:" : "Level:"} {task.level}
+        </Text>
+        <Text style={styles.taskDescription}>{task.description}</Text>
+
+        {task.instructions.map((instruction, i) => (
+          <View key={i} style={styles.instructionRow}>
+            <Text style={styles.bullet}>â€¢</Text>
+            <Text style={styles.instruction}>{instruction}</Text>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>
+          {tr ? "CEVABIN" : "YOUR RESPONSE"}
+        </Text>
+        <TextInput
+          style={styles.input}
+          multiline
+          textAlignVertical="top"
+          value={answer}
+          onChangeText={setAnswer}
+          placeholder={
+            tr ? "Ä°ngilizce cevabÄ±nÄ± buraya yaz..." : "Write your answer here..."
+          }
+          placeholderTextColor="#7186A3"
+        />
+
+        <Text style={styles.wordCount}>
+          {answer.trim() ? answer.trim().split(/\s+/).length : 0}{" "}
+          {tr ? "kelime" : "words"}
+        </Text>
+
+        <Pressable
+          style={[styles.button, !answer.trim() && styles.disabled]}
+          disabled={!answer.trim()}
+          onPress={() =>
+            Alert.alert(
+              tr ? "Taslak hazÄ±r" : "Draft ready",
+              tr
+                ? "CevabÄ±n ÅŸu an bu ekranda taslak olarak duruyor. KalÄ±cÄ± kayÄ±t ve AI deÄŸerlendirmesini sonraki aÅŸamada baÄŸlayacaÄŸÄ±z."
+                : "Your answer is currently a local draft. Saving and AI evaluation will be connected in a later step."
+            )
+          }
+        >
+          <Text style={styles.buttonText}>
+            {tr ? "TaslaÄŸÄ± Kontrol Et" : "Review Draft"}
+          </Text>
+        </Pressable>
+      </View>
+
+      <Pressable style={styles.secondaryButton} onPress={nextTask}>
+        <Text style={styles.secondaryText}>
+          {tr ? "Sonraki GÃ¶rev" : "Next Task"}
+        </Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#081426" },
+  content: { padding: 20, paddingBottom: 40 },
+  center: {
+    flex: 1, backgroundColor: "#081426",
+    justifyContent: "center", alignItems: "center", padding: 25,
+  },
+  icon: { fontSize: 48, marginBottom: 15 },
+  back: { color: "#93C5FD", fontSize: 16, marginBottom: 22 },
+  eyebrow: { color: "#60A5FA", fontSize: 11, fontWeight: "800", letterSpacing: 2 },
+  title: { color: "#FFFFFF", fontSize: 25, fontWeight: "800", marginVertical: 10 },
+  description: { color: "#9CAFC7", fontSize: 14, lineHeight: 22, marginBottom: 10 },
+  card: { backgroundColor: "#12233B", padding: 19, borderRadius: 17, marginTop: 18 },
+  label: { color: "#60A5FA", fontSize: 11, fontWeight: "800", marginBottom: 12 },
+  taskTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "800" },
+  level: { color: "#9CAFC7", fontSize: 12, marginTop: 7 },
+  taskDescription: { color: "#E0EAF6", fontSize: 15, lineHeight: 24, marginTop: 16 },
+  instructionRow: { flexDirection: "row", marginTop: 10 },
+  bullet: { color: "#60A5FA", marginRight: 9, fontSize: 18 },
+  instruction: { color: "#C7D7EA", flex: 1, lineHeight: 22, fontSize: 14 },
+  input: {
+    minHeight: 220, backgroundColor: "#0B1A2E",
+    borderWidth: 1, borderColor: "#304763", borderRadius: 12,
+    padding: 14, color: "#FFFFFF", fontSize: 15, lineHeight: 23,
+  },
+  wordCount: { color: "#8EA5C1", textAlign: "right", fontSize: 12, marginTop: 10 },
+  button: {
+    backgroundColor: "#2563EB", borderRadius: 11,
+    padding: 15, alignItems: "center", marginTop: 16,
+  },
+  disabled: { opacity: 0.4 },
+  buttonText: { color: "#FFFFFF", fontWeight: "800" },
+  secondaryButton: {
+    borderWidth: 1, borderColor: "#3B82F6",
+    borderRadius: 11, padding: 15, alignItems: "center", marginTop: 18,
+  },
+  secondaryText: { color: "#93C5FD", fontWeight: "800" },
+});
+
+
+
+==================================================
+FILE: src\screens\ListeningScreen.tsx
+==================================================
+
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+} from "react-native";
+import type { ExamId, Language } from "../types";
+
+export type ListeningExercise = {
+  id: string;
+  examId: ExamId;
+  title: string;
+  level: string;
+  audioUrl: string;
+  transcript?: string;
+  questions: {
+    id: string;
+    question: string;
+    options: string[];
+    correctAnswer: number;
+    explanation: string;
+  }[];
+};
+
+type Props = {
+  language: Language;
+  exercises: ListeningExercise[];
+  onBack: () => void;
+  onPlayAudio: (audioUrl: string) => void;
+  onSaveAnswer?: (
+    questionId: string,
+    selectedAnswer: number,
+    isCorrect: boolean
+  ) => Promise<void>;
+};
+
+export default function ListeningScreen({
+  language,
+  exercises,
+  onBack,
+  onPlayAudio,
+  onSaveAnswer,
+}: Props) {
+  const tr = language === "tr";
+  const [exerciseIndex, setExerciseIndex] = useState(0);
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+
+  const exercise = exercises[exerciseIndex];
+  const question = exercise?.questions[questionIndex];
+
+  function next() {
+    if (!exercise) return;
+
+    if (questionIndex < exercise.questions.length - 1) {
+      setQuestionIndex((value) => value + 1);
+    } else if (exerciseIndex < exercises.length - 1) {
+      setExerciseIndex((value) => value + 1);
+      setQuestionIndex(0);
+    } else {
+      setExerciseIndex(exercises.length);
+    }
+
+    setSelected(null);
+    setSubmitted(false);
+  }
+
+  async function checkAnswer() {
+    if (!question || selected === null) return;
+
+    const correct = selected === question.correctAnswer;
+
+    try {
+      await onSaveAnswer?.(question.id, selected, correct);
+      setSubmitted(true);
+    } catch {
+      // KayÄ±t baÅŸarÄ±sÄ±zsa cevap kontrol edilmemiÅŸ olarak kalÄ±r.
+    }
+  }
+
+  if (!exercise || exerciseIndex >= exercises.length) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.icon}>ğŸ§</Text>
+        <Text style={styles.title}>
+          {tr ? "Dinleme iÃ§eriÄŸi bulunamadÄ±" : "No listening content"}
+        </Text>
+        <Text style={styles.description}>
+          {tr
+            ? "YÃ¶netici ses dosyalarÄ±nÄ± yÃ¼klediÄŸinde burada gÃ¶rÃ¼necek."
+            : "Uploaded audio exercises will appear here."}
+        </Text>
+        <Pressable style={styles.button} onPress={onBack}>
+          <Text style={styles.buttonText}>
+            {tr ? "Geri DÃ¶n" : "Go Back"}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <Pressable onPress={onBack}>
+        <Text style={styles.back}>â€¹ {tr ? "Geri" : "Back"}</Text>
+      </Pressable>
+
+      <Text style={styles.eyebrow}>LISTENING AREA</Text>
+      <Text style={styles.title}>
+        {tr ? "Dinleme Ã‡alÄ±ÅŸmasÄ±" : "Listening Practice"}
+      </Text>
+      <Text style={styles.description}>
+        {tr
+          ? "Ses kaydÄ±nÄ± dinle ve sorularÄ± cevapla."
+          : "Listen to the audio and answer the questions."}
+      </Text>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>
+          {tr ? "DÄ°NLEME METNÄ°" : "LISTENING EXERCISE"}
+        </Text>
+        <Text style={styles.exerciseTitle}>{exercise.title}</Text>
+        <Text style={styles.level}>
+          {tr ? "Seviye:" : "Level:"} {exercise.level}
+        </Text>
+
+        <Pressable
+          style={styles.audioButton}
+          onPress={() => onPlayAudio(exercise.audioUrl)}
+        >
+          <Text style={styles.audioButtonText}>
+            â–¶ {tr ? "Sesi Dinle" : "Play Audio"}
+          </Text>
+        </Pressable>
+
+        <Text style={styles.hint}>
+          {tr
+            ? "Ä°stersen kaydÄ± tekrar dinleyebilirsin."
+            : "You can listen to the recording again."}
+        </Text>
+      </View>
+
+      {question ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>
+            {tr ? "DÄ°NLEME SORUSU" : "LISTENING QUESTION"}
+          </Text>
+          <Text style={styles.question}>{question.question}</Text>
+
+          {question.options.map((option, index) => {
+            const correct = submitted && index === question.correctAnswer;
+            const wrong =
+              submitted && selected === index && index !== question.correctAnswer;
+
+            return (
+              <Pressable
+                key={question.id + index}
+                disabled={submitted}
+                onPress={() => setSelected(index)}
+                style={[
+                  styles.option,
+                  selected === index && !submitted && styles.selected,
+                  correct && styles.correct,
+                  wrong && styles.wrong,
+                ]}
+              >
+                <Text style={styles.optionText}>
+                  {String.fromCharCode(65 + index)}. {option}
+                </Text>
+              </Pressable>
+            );
+          })}
+
+          {submitted && (
+            <View style={styles.feedback}>
+              <Text style={styles.feedbackTitle}>
+                {selected === question.correctAnswer
+                  ? tr ? "DoÄŸru cevap!" : "Correct!"
+                  : tr ? "YanlÄ±ÅŸ cevap" : "Incorrect"}
+              </Text>
+              <Text style={styles.description}>
+                {question.explanation}
+              </Text>
+            </View>
+          )}
+
+          <Pressable
+            style={[styles.button, selected === null && !submitted && styles.disabled]}
+            disabled={selected === null && !submitted}
+            onPress={submitted ? next : checkAnswer}
+          >
+            <Text style={styles.buttonText}>
+              {submitted
+                ? tr ? "Sonraki Soru" : "Next Question"
+                : tr ? "CevabÄ± Kontrol Et" : "Check Answer"}
+            </Text>
+          </Pressable>
+        </View>
+      ) : (
+        <View style={styles.card}>
+          <Text style={styles.description}>
+            {tr
+              ? "Bu ses kaydÄ± iÃ§in henÃ¼z soru eklenmemiÅŸ."
+              : "No questions have been added for this audio yet."}
+          </Text>
+        </View>
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#081426" },
+  content: { padding: 20, paddingBottom: 40 },
+  center: {
+    flex: 1, backgroundColor: "#081426",
+    justifyContent: "center", alignItems: "center", padding: 25,
+  },
+  icon: { fontSize: 48, marginBottom: 15 },
+  back: { color: "#93C5FD", fontSize: 16, marginBottom: 22 },
+  eyebrow: { color: "#60A5FA", fontSize: 11, fontWeight: "800", letterSpacing: 2 },
+  title: { color: "#FFFFFF", fontSize: 25, fontWeight: "800", marginVertical: 10 },
+  description: { color: "#9CAFC7", fontSize: 14, lineHeight: 22 },
+  card: { backgroundColor: "#12233B", padding: 19, borderRadius: 17, marginTop: 20 },
+  label: { color: "#60A5FA", fontSize: 11, fontWeight: "800", marginBottom: 12 },
+  exerciseTitle: { color: "#FFFFFF", fontSize: 19, fontWeight: "800" },
+  level: { color: "#9CAFC7", marginTop: 7, fontSize: 12 },
+  audioButton: {
+    backgroundColor: "#2563EB", borderRadius: 13,
+    padding: 18, alignItems: "center", marginTop: 20,
+  },
+  audioButtonText: { color: "#FFFFFF", fontWeight: "800", fontSize: 16 },
+  hint: { color: "#9CAFC7", fontSize: 12, marginTop: 12, textAlign: "center" },
+  question: { color: "#FFFFFF", fontSize: 17, fontWeight: "700", marginBottom: 15 },
+  option: {
+    backgroundColor: "#1A2D47", borderColor: "#304763",
+    borderWidth: 1, borderRadius: 11, padding: 14, marginBottom: 10,
+  },
+  selected: { borderColor: "#60A5FA", backgroundColor: "#173B67" },
+  correct: { borderColor: "#34D399", backgroundColor: "#123D35" },
+  wrong: { borderColor: "#F87171", backgroundColor: "#49252D" },
+  optionText: { color: "#E0EAF6", fontSize: 14 },
+  feedback: { padding: 13, backgroundColor: "#1A2D47", borderRadius: 11, marginTop: 10 },
+  feedbackTitle: { color: "#FFFFFF", fontWeight: "800", marginBottom: 6 },
+  button: {
+    backgroundColor: "#2563EB", borderRadius: 11,
+    padding: 15, alignItems: "center", marginTop: 16,
+  },
+  disabled: { opacity: 0.4 },
+  buttonText: { color: "#FFFFFF", fontWeight: "800" },
+});
+
+
+
+==================================================
+FILE: src\screens\GrammarScreen.tsx
+==================================================
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+
+import type { ExamId, Language, YokdilField } from "../types";
+import { aiService } from "../services/aiService";
+
+type Props = {
+  examId: ExamId;
+  language: Language;
+  onBack: () => void;
+};
+
+type Question = {
+  question: string;
+  options?: unknown[];
+  // AI yanÄ±tlarÄ±nda cevap bazen A/B/C, bazen seÃ§enek metni veya indeks gelebilir.
+  correctAnswer: unknown;
+  explanation: string;
+  type?: string;
+};
+
+type LearningResult = {
+  title?: string;
+  explanation?: string;
+  examples?: { english: string; turkish: string }[];
+  questions?: Question[];
+  studyAdvice?: string;
+};
+
+const fields: { id: YokdilField; label: string }[] = [
+  { id: "HEALTH", label: "SaÄŸlÄ±k Bilimleri" },
+  { id: "SCIENCE", label: "Fen Bilimleri" },
+  { id: "SOCIAL", label: "Sosyal Bilimler" },
+];
+
+const examNames: Record<ExamId, string> = {
+  YDS: "YDS",
+  YOKDIL: "YÃ–KDÄ°L",
+  IELTS: "IELTS",
+  TOEFL: "TOEFL",
+  YKS_DIL: "YKS-DÄ°L",
+  GENERAL: "Genel Ä°ngilizce",
+};
+
+export default function GrammarScreen({ examId, language, onBack }: Props) {
+  const tr = language === "tr";
+
+  const [topic, setTopic] = useState("");
+  const [level, setLevel] = useState("B1");
+  const [field, setField] = useState<YokdilField>("HEALTH");
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<LearningResult | null>(null);
+  const [mode, setMode] = useState<"summary" | "practice" | "exam">("summary");
+  const [answers, setAnswers] = useState<Record<number, string>>({});
+  const [submitted, setSubmitted] = useState(false);
+
+  const styles = {
+    text: { color: "#FFFFFF" as const },
+    muted: { color: "#B8C4DC" as const },
+    card: {
+      backgroundColor: "#1B2B50",
+      borderWidth: 1,
+      borderColor: "#30446D",
+      borderRadius: 15,
+      padding: 15,
+      marginTop: 13,
+    },
+    button: {
+      backgroundColor: "#668FF0",
+      padding: 15,
+      borderRadius: 12,
+      alignItems: "center" as const,
+      marginTop: 12,
+    },
+    secondary: {
+      backgroundColor: "#263B68",
+      borderWidth: 1,
+      borderColor: "#49649A",
+      padding: 13,
+      borderRadius: 11,
+      alignItems: "center" as const,
+    },
+  };
+
+  const generate = async (selectedMode: "summary" | "practice" | "exam") => {
+    if (!topic.trim()) {
+      Alert.alert(
+        tr ? "Konu gerekli" : "Topic required",
+        tr ? "Ã–nce bir Grammar konusu yaz." : "Enter a grammar topic first."
+      );
+      return;
+    }
+
+    setMode(selectedMode);
+    setLoading(true);
+    setResult(null);
+    setAnswers({});
+    setSubmitted(false);
+
+    let task = "";
+
+    if (selectedMode === "summary") {
+      task = `
+Sadece KONU ANLATIMI hazÄ±rla.
+${topic} konusunu ${level} seviyesine uygun TÃ¼rkÃ§e anlat.
+Konu Ã¶zeti, temel kurallar, olumlu-olumsuz-soru yapÄ±larÄ±,
+sÄ±k yapÄ±lan hatalar ve en az 5 Ä°ngilizce-TÃ¼rkÃ§e Ã¶rnek ver.
+questions alanÄ±nÄ± boÅŸ dizi yap.
+YanÄ±tÄ± JSON biÃ§iminde, title, explanation, examples, questions ve studyAdvice alanlarÄ±yla ver.
+`;
+    } else if (selectedMode === "practice") {
+      task = `
+Ã–ÄŸrencinin kendini sÄ±nayacaÄŸÄ± 10 soruluk Grammar testi hazÄ±rla.
+Konu: ${topic}. Seviye: ${level}.
+Sorular farklÄ± zorluklarda ve birbirinden farklÄ± olsun.
+Her soru iÃ§in tam 5 seÃ§enek, tek doÄŸru cevap ve TÃ¼rkÃ§e aÃ§Ä±klama ver.
+correctAnswer alanÄ±nda doÄŸru seÃ§eneÄŸin harfini (A, B, C, D veya E) kullan.
+Konu anlatÄ±mÄ±nÄ± kÄ±sa tut, asÄ±l amaÃ§ test olsun.
+YanÄ±tÄ± JSON biÃ§iminde, title, explanation, examples, questions ve studyAdvice alanlarÄ±yla ver.
+`;
+    } else {
+      const examInstructions: Record<ExamId, string> = {
+        YDS: "YDS tarzÄ±nda cÃ¼mle tamamlama, cloze test, Ã§eviri, anlam bÃ¼tÃ¼nlÃ¼ÄŸÃ¼ ve dilbilgisi odaklÄ± sorular Ã¼ret.",
+        YOKDIL: `YÃ–KDÄ°L tarzÄ±nda akademik dilbilgisi sorularÄ± Ã¼ret. Alan: ${field === "HEALTH" ? "SaÄŸlÄ±k Bilimleri" : field === "SCIENCE" ? "Fen Bilimleri" : "Sosyal Bilimler"}. Alanla uyumlu akademik kelime ve cÃ¼mleler kullan. Cloze test, cÃ¼mle tamamlama ve Ã§eviri tÃ¼rlerini kullan.`,
+        YKS_DIL: "YKS-DÄ°L sÄ±nav yaklaÅŸÄ±mÄ±na uygun dilbilgisi, cÃ¼mle tamamlama, cloze test ve Ã§eviri sorularÄ± Ã¼ret.",
+        IELTS: "IELTS'te dilbilgisi ayrÄ± bir bÃ¶lÃ¼m deÄŸildir. IELTS Writing ve Reading baÄŸlamÄ±nda akademik dilbilgisi, cÃ¼mle dÃ¶nÃ¼ÅŸtÃ¼rme, hata fark etme ve doÄŸru dil kullanÄ±mÄ±na yÃ¶nelik alÄ±ÅŸtÄ±rmalar Ã¼ret.",
+        TOEFL: "TOEFL'da baÄŸÄ±msÄ±z Grammar bÃ¶lÃ¼mÃ¼ yoktur. Akademik Reading ve Writing baÄŸlamÄ±nda dilbilgisi, cÃ¼mle yapÄ±sÄ±, baÄŸlaÃ§lar ve doÄŸru akademik ifade kullanÄ±mÄ±nÄ± Ã¶lÃ§en alÄ±ÅŸtÄ±rmalar Ã¼ret.",
+        GENERAL: "Genel Ä°ngilizce seviyesine uygun boÅŸluk doldurma, cÃ¼mle tamamlama, doÄŸru seÃ§eneÄŸi bulma ve Ã§eviri sorularÄ± Ã¼ret.",
+      };
+
+      task = `
+${examInstructions[examId]}
+Konu: ${topic}. Seviye: ${level}.
+Tam 10 soru hazÄ±rla. Sorular birbirini tekrar etmesin.
+Her soruda 5 seÃ§enek, tek doÄŸru cevap ve ayrÄ±ntÄ±lÄ± TÃ¼rkÃ§e aÃ§Ä±klama olsun.
+correctAnswer alanÄ±nda doÄŸru seÃ§eneÄŸin harfini (A, B, C, D veya E) kullan.
+Soru tÃ¼rÃ¼nÃ¼ soru metninde aÃ§Ä±kÃ§a belirt.
+YanÄ±tÄ± JSON biÃ§iminde, title, explanation, examples, questions ve studyAdvice alanlarÄ±yla ver.
+`;
+    }
+
+    if (examId === "YOKDIL") {
+      task += `\nYÃ–KDÄ°L alan tercihi: ${field}. Bu alanÄ±n akademik terminolojisini kullan.`;
+    }
+
+    try {
+      const data = await aiService.generateLearningContent({
+        exam: examId,
+        level,
+        module: "Grammar",
+        topic,
+        task,
+      });
+
+      if (!data || typeof data !== "object") {
+        throw new Error("Yapay zekÃ¢ geÃ§erli bir iÃ§erik dÃ¶ndÃ¼rmedi. LÃ¼tfen tekrar dene.");
+      }
+
+      setResult(data as LearningResult);
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : tr
+            ? "LÃ¼tfen tekrar dene."
+            : "Please try again.";
+      Alert.alert(
+        tr ? "Ä°Ã§erik oluÅŸturulamadÄ±" : "Content generation failed",
+        message
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // AI yanÄ±tÄ±ndaki deÄŸer string, sayÄ± veya beklenmeyen baÅŸka bir tÃ¼r olsa da ekran Ã§Ã¶kmez.
+  const normalizeAnswer = (value: unknown): string =>
+    String(value ?? "")
+      .trim()
+      .toUpperCase()
+      .replace(/^[A-E][).:\s-]*/, "")
+      .replace(/\s+/g, " ");
+
+  const isCorrect = (question: Question, selectedValue: unknown): boolean => {
+    const selected = String(selectedValue ?? "").trim();
+    const correct = question?.correctAnswer;
+
+    if (!selected || correct === undefined || correct === null) {
+      return false;
+    }
+
+    const options = Array.isArray(question.options) ? question.options : [];
+    const selectedIndex = options.findIndex(
+      (option) => String(option ?? "").trim() === selected
+    );
+
+    // DoÄŸru cevap A, B, C, D veya E harfi olarak geldiyse.
+    const letterMatch = String(correct)
+      .trim()
+      .match(/^([A-E])(?:[).:\s-]|$)/i);
+
+    if (letterMatch) {
+      const correctIndex = letterMatch[1].toUpperCase().charCodeAt(0) - 65;
+      return selectedIndex >= 0 && selectedIndex === correctIndex;
+    }
+
+    // DoÄŸru cevap 0-4 arasÄ±nda seÃ§enek indeksi olarak geldiyse.
+    if (typeof correct === "number" && Number.isInteger(correct)) {
+      return selectedIndex >= 0 && selectedIndex === correct;
+    }
+
+    // DoÄŸru cevap doÄŸrudan seÃ§enek metni olarak geldiyse.
+    return normalizeAnswer(selected) === normalizeAnswer(correct);
+  };
+
+  const questions: Question[] = Array.isArray(result?.questions)
+    ? result.questions.filter(
+        (question): question is Question =>
+          !!question && typeof question === "object" && typeof question.question === "string"
+      )
+    : [];
+
+  const score = questions.reduce(
+    (total, question, index) =>
+      total + (answers[index] && isCorrect(question, answers[index]) ? 1 : 0),
+    0
+  );
+
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: "#101D3A" }}
+      contentContainerStyle={{ padding: 22, paddingBottom: 45 }}
+      keyboardShouldPersistTaps="handled"
+    >
+      <Pressable onPress={onBack} style={{ marginBottom: 25 }}>
+        <Text style={{ color: "#79A5FF", fontSize: 16 }}>
+          {tr ? "â€¹ Geri" : "â€¹ Back"}
+        </Text>
+      </Pressable>
+
+      <Text style={{ ...styles.text, fontSize: 13, letterSpacing: 2 }}>
+        ACADEMIC ENGLISH
+      </Text>
+
+      <Text style={{ ...styles.text, fontSize: 29, fontWeight: "bold", marginTop: 12 }}>
+        Grammar
+      </Text>
+
+      <Text style={{ ...styles.muted, lineHeight: 22, marginTop: 8 }}>
+        {tr
+          ? "Konuyu Ã¶ÄŸren, kendini dene ve seÃ§tiÄŸin sÄ±nava uygun sorular Ã§Ã¶z."
+          : "Learn the topic, test yourself and practice with exam-style questions."}
+      </Text>
+
+      <View style={styles.card}>
+        <Text style={{ ...styles.text, fontWeight: "bold" }}>
+          {tr ? "SeÃ§ili sÄ±nav" : "Selected exam"}
+        </Text>
+        <Text style={{ ...styles.muted, marginTop: 8 }}>{examNames[examId]}</Text>
+      </View>
+
+      {examId === "YOKDIL" && (
+        <View style={styles.card}>
+          <Text style={{ ...styles.text, fontWeight: "bold", marginBottom: 12 }}>
+            {tr ? "YÃ–KDÄ°L alanÄ±nÄ± seÃ§" : "Choose YÃ–KDÄ°L field"}
+          </Text>
+          {fields.map((item) => (
+            <Pressable
+              key={item.id}
+              onPress={() => setField(item.id)}
+              style={{
+                ...styles.secondary,
+                marginBottom: 8,
+                backgroundColor: field === item.id ? "#668FF0" : "#263B68",
+              }}
+            >
+              <Text style={styles.text}>
+                {tr
+                  ? item.label
+                  : item.id === "HEALTH"
+                    ? "Health Sciences"
+                    : item.id === "SCIENCE"
+                      ? "Science"
+                      : "Social Sciences"}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
+      <View style={styles.card}>
+        <Text style={{ ...styles.text, fontWeight: "bold", marginBottom: 9 }}>
+          {tr ? "Ä°ngilizce seviyen" : "English level"}
+        </Text>
+        <TextInput
+          value={level}
+          onChangeText={setLevel}
+          placeholder="B1"
+          placeholderTextColor="#8292B3"
+          autoCapitalize="characters"
+          style={{ color: "#FFFFFF", backgroundColor: "#101D3A", borderRadius: 9, padding: 13 }}
+        />
+
+        <Text style={{ ...styles.text, fontWeight: "bold", marginTop: 17, marginBottom: 9 }}>
+          {tr ? "Grammar konusu" : "Grammar topic"}
+        </Text>
+        <TextInput
+          value={topic}
+          onChangeText={setTopic}
+          placeholder={tr ? "Ã–rn. Tenses, Passive Voice, Conditionals" : "e.g. Tenses, Passive Voice, Conditionals"}
+          placeholderTextColor="#8292B3"
+          style={{ color: "#FFFFFF", backgroundColor: "#101D3A", borderRadius: 9, padding: 13 }}
+        />
+      </View>
+
+      <Pressable style={styles.button} disabled={loading} onPress={() => generate("summary")}>
+        <Text style={styles.text}>{tr ? "ğŸ“˜ Konu Ã¶zeti ve anlatÄ±mÄ±" : "ğŸ“˜ Topic summary"}</Text>
+      </Pressable>
+
+      <Pressable style={styles.button} disabled={loading} onPress={() => generate("practice")}>
+        <Text style={styles.text}>{tr ? "ğŸ¯ Kendimi denemek istiyorum" : "ğŸ¯ Test myself"}</Text>
+      </Pressable>
+
+      <Pressable style={styles.button} disabled={loading} onPress={() => generate("exam")}>
+        <Text style={styles.text}>{tr ? "ğŸ“ SÄ±nav formatÄ±nda test oluÅŸtur" : "ğŸ“ Create an exam-style test"}</Text>
+      </Pressable>
+
+      {loading && (
+        <View style={{ alignItems: "center", marginTop: 25 }}>
+          <ActivityIndicator size="large" color="#79A5FF" />
+          <Text style={{ ...styles.muted, marginTop: 10 }}>
+            {tr ? "Yapay zekÃ¢ iÃ§eriÄŸi hazÄ±rlÄ±yor..." : "AI is preparing your content..."}
+          </Text>
+        </View>
+      )}
+
+      {result && (
+        <View style={{ ...styles.card, marginTop: 25 }}>
+          <Text style={{ ...styles.text, fontSize: 21, fontWeight: "bold" }}>
+            {result.title || (tr ? "Ã–ÄŸrenme iÃ§eriÄŸi" : "Learning content")}
+          </Text>
+
+          {!!result.explanation && (
+            <Text style={{ ...styles.muted, lineHeight: 24, marginTop: 14 }}>
+              {result.explanation}
+            </Text>
+          )}
+
+          {!!result.examples?.length && (
+            <View style={{ marginTop: 18 }}>
+              <Text style={{ ...styles.text, fontWeight: "bold", fontSize: 17 }}>
+                {tr ? "Ã–rnekler" : "Examples"}
+              </Text>
+              {result.examples.map((example, index) => (
+                <View key={index} style={{ marginTop: 12 }}>
+                  <Text style={styles.text}>{String(example?.english ?? "")}</Text>
+                  <Text style={{ ...styles.muted, marginTop: 4 }}>
+                    {String(example?.turkish ?? "")}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {!!questions.length && (
+            <View style={{ marginTop: 20 }}>
+              <Text style={{ ...styles.text, fontSize: 18, fontWeight: "bold" }}>
+                {mode === "summary" ? (tr ? "Sorular" : "Questions") : "Test"}
+              </Text>
+
+              {questions.map((question, index) => {
+                const options = Array.isArray(question.options) ? question.options : [];
+                return (
+                  <View
+                    key={index}
+                    style={{ borderTopWidth: 1, borderTopColor: "#30446D", paddingTop: 16, marginTop: 16 }}
+                  >
+                    <Text style={{ ...styles.text, fontWeight: "bold", lineHeight: 23 }}>
+                      {index + 1}. {String(question.question ?? "")}
+                    </Text>
+
+                    {options.map((option, optionIndex) => {
+                      const optionText = String(option ?? "");
+                      const selected = answers[index] === optionText;
+                      const correct = submitted && isCorrect(question, optionText);
+                      const wrong = submitted && selected && !isCorrect(question, optionText);
+
+                      return (
+                        <Pressable
+                          key={optionIndex}
+                          disabled={submitted}
+                          onPress={() => setAnswers((previous) => ({ ...previous, [index]: optionText }))}
+                          style={{
+                            padding: 12,
+                            borderRadius: 9,
+                            marginTop: 8,
+                            backgroundColor: correct ? "#245B48" : wrong ? "#713C4A" : selected ? "#354F82" : "#263B68",
+                            borderWidth: selected || correct ? 1 : 0,
+                            borderColor: "#79A5FF",
+                          }}
+                        >
+                          <Text style={styles.text}>{optionText}</Text>
+                        </Pressable>
+                      );
+                    })}
+
+                    {submitted && (
+                      <View style={{ marginTop: 10 }}>
+                        <Text style={{ color: isCorrect(question, answers[index] || "") ? "#77D6A7" : "#FF9DAA", fontWeight: "bold" }}>
+                          {isCorrect(question, answers[index] || "")
+                            ? tr ? "DoÄŸru!" : "Correct!"
+                            : `${tr ? "DoÄŸru cevap:" : "Correct answer:"} ${String(question.correctAnswer ?? "BelirtilmemiÅŸ")}`}
+                        </Text>
+                        <Text style={{ ...styles.muted, lineHeight: 21, marginTop: 5 }}>
+                          {String(question.explanation ?? "")}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+
+              {!submitted && (
+                <Pressable
+                  style={styles.button}
+                  onPress={() => {
+                    if (Object.keys(answers).length < questions.length) {
+                      Alert.alert(
+                        tr ? "Eksik cevap" : "Missing answers",
+                        tr ? "LÃ¼tfen tÃ¼m sorularÄ± cevapla." : "Please answer all questions."
+                      );
+                      return;
+                    }
+                    setSubmitted(true);
+                  }}
+                >
+                  <Text style={styles.text}>{tr ? "Testi bitir ve cevaplarÄ± kontrol et" : "Submit and check answers"}</Text>
+                </Pressable>
+              )}
+
+              {submitted && (
+                <View style={{ marginTop: 18 }}>
+                  <Text style={{ ...styles.text, fontSize: 20, fontWeight: "bold" }}>
+                    {tr ? `Sonucun: ${score} / ${questions.length}` : `Your score: ${score} / ${questions.length}`}
+                  </Text>
+                  <Pressable style={styles.button} onPress={() => generate(mode)}>
+                    <Text style={styles.text}>{tr ? "Yeni test oluÅŸtur" : "Create another test"}</Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+          )}
+
+          {!!result.studyAdvice && (
+            <Text style={{ ...styles.muted, lineHeight: 22, marginTop: 20 }}>
+              {tr ? "Ã‡alÄ±ÅŸma Ã¶nerisi: " : "Study advice: "}
+              {result.studyAdvice}
+            </Text>
+          )}
+        </View>
+      )}
+    </ScrollView>
+  );
+}
+
+
+
+==================================================
+FILE: src\screens\PracticeScreen.tsx
+==================================================
+
+import React, { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+
+import type {
+  ExamId,
+  Language,
+  PracticeQuestion,
+} from "../types";
+
+import { learningService } from "../services";
+
+type Props = {
+  userId: string;
+  examId: ExamId;
+  language: Language;
+  onBack: () => void;
+};
+
+export default function PracticeScreen({
+  userId,
+  examId,
+  language,
+  onBack,
+}: Props) {
+  const tr = language === "tr";
+
+  const [questions, setQuestions] = useState<PracticeQuestion[]>([]);
+  const [index, setIndex] = useState(0);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const [correctCount, setCorrectCount] = useState(0);
+  const [wrongCount, setWrongCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadQuestions() {
+      try {
+        const data = await learningService.getQuestions(examId);
+
+        if (active) {
+          setQuestions(data);
+          setIndex(0);
+          setCorrectCount(0);
+          setWrongCount(0);
+        }
+      } catch (error) {
+        console.error("Practice loading error:", error);
+
+        Alert.alert(
+          tr ? "Hata" : "Error",
+          tr
+            ? "Sorular Firebase Ã¼zerinden yÃ¼klenemedi."
+            : "Could not load questions from Firebase."
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadQuestions();
+
+    return () => {
+      active = false;
+    };
+  }, [examId, tr]);
+
+  async function submitAnswer() {
+    if (
+      selected === null ||
+      submitted ||
+      saving ||
+      !questions[index]
+    ) {
+      return;
+    }
+
+    const question = questions[index];
+    const correct = selected === question.correctAnswer;
+
+    setSaving(true);
+
+    try {
+      await learningService.saveAnswer(
+        userId,
+        question.id,
+        selected,
+        correct,
+        {
+          examId,
+          module: "PRACTICE",
+          activityId: `${examId}_PRACTICE`,
+          activityTitle: "Practice Test",
+          sourceType: "PUBLISHED",
+        }
+      );
+
+      if (correct) {
+        setCorrectCount((value) => value + 1);
+      } else {
+        setWrongCount((value) => value + 1);
+      }
+
+      setSubmitted(true);
+    } catch (error) {
+      console.error("Practice answer saving error:", error);
+
+      Alert.alert(
+        tr ? "KayÄ±t HatasÄ±" : "Saving Error",
+        tr
+          ? "CevabÄ±n Firebase'e kaydedilemedi. Ä°nternet baÄŸlantÄ±nÄ± kontrol edip tekrar dene."
+          : "Your answer could not be saved. Check your connection and try again."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function nextQuestion() {
+    if (index < questions.length - 1) {
+      setIndex((value) => value + 1);
+      setSelected(null);
+      setSubmitted(false);
+    } else {
+      setIndex(questions.length);
+    }
+  }
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#60A5FA" />
+        <Text style={styles.description}>
+          {tr ? "Sorular yÃ¼kleniyor..." : "Loading questions..."}
+        </Text>
+      </View>
+    );
+  }
+
+  if (!userId) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.title}>
+          {tr ? "GiriÅŸ gerekli" : "Login required"}
+        </Text>
+        <Text style={styles.description}>
+          {tr
+            ? "Ä°lerlemeni kaydetmek iÃ§in giriÅŸ yapmalÄ±sÄ±n."
+            : "You must sign in to save your progress."}
+        </Text>
+        <Pressable style={styles.button} onPress={onBack}>
+          <Text style={styles.buttonText}>
+            {tr ? "Geri DÃ¶n" : "Go Back"}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (questions.length === 0 || index >= questions.length) {
+    const completed = questions.length > 0;
+    const percentage = completed
+      ? Math.round((correctCount / questions.length) * 100)
+      : 0;
+
+    return (
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.centerContent}
+      >
+        <Text style={styles.icon}>
+          {completed ? "ğŸ†" : "ğŸ“š"}
+        </Text>
+
+        <Text style={styles.title}>
+          {completed
+            ? tr
+              ? "Test tamamlandÄ±!"
+              : "Practice completed!"
+            : tr
+              ? "HenÃ¼z soru yok"
+              : "No questions yet"}
+        </Text>
+
+        {completed && (
+          <>
+            <Text style={styles.score}>
+              %{percentage}
+            </Text>
+
+            <Text style={styles.description}>
+              {tr ? "BaÅŸarÄ± oranÄ±" : "Success rate"}
+            </Text>
+
+            <View style={styles.resultCard}>
+              <View style={styles.resultRow}>
+                <Text style={styles.resultLabel}>
+                  {tr ? "Toplam soru" : "Total questions"}
+                </Text>
+                <Text style={styles.resultValue}>
+                  {questions.length}
+                </Text>
+              </View>
+
+              <View style={styles.resultRow}>
+                <Text style={styles.resultLabel}>
+                  {tr ? "DoÄŸru cevap" : "Correct answers"}
+                </Text>
+                <Text style={styles.correctValue}>
+                  {correctCount}
+                </Text>
+              </View>
+
+              <View style={styles.resultRow}>
+                <Text style={styles.resultLabel}>
+                  {tr ? "YanlÄ±ÅŸ cevap" : "Wrong answers"}
+                </Text>
+                <Text style={styles.wrongValue}>
+                  {wrongCount}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={styles.description}>
+              {tr
+                ? "CevaplarÄ±n Firebase Ã¶ÄŸrenci hesabÄ±na kaydedildi."
+                : "Your answers have been saved to your Firebase student account."}
+            </Text>
+          </>
+        )}
+
+        <Pressable style={styles.button} onPress={onBack}>
+          <Text style={styles.buttonText}>
+            {tr ? "Geri DÃ¶n" : "Go Back"}
+          </Text>
+        </Pressable>
+      </ScrollView>
+    );
+  }
+
+  const question = questions[index];
+  const isCorrect = selected === question.correctAnswer;
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+    >
+      <Pressable onPress={onBack}>
+        <Text style={styles.back}>
+          â€¹ {tr ? "Geri" : "Back"}
+        </Text>
+      </Pressable>
+
+      <Text style={styles.eyebrow}>
+        PRACTICE AREA
+      </Text>
+
+      <Text style={styles.title}>
+        {tr ? "Soru Ã‡Ã¶zme" : "Practice"}
+      </Text>
+
+      <Text style={styles.description}>
+        {tr
+          ? "SorularÄ± Ã§Ã¶z, cevaplarÄ±nÄ± kontrol et ve ilerlemeni takip et."
+          : "Solve questions, check your answers and track your progress."}
+      </Text>
+
+      <View style={styles.progressCard}>
+        <View style={styles.progressRow}>
+          <Text style={styles.progressText}>
+            {tr ? "Soru" : "Question"}{" "}
+            {index + 1}/{questions.length}
+          </Text>
+
+          <Text style={styles.progressText}>
+            {tr ? "DoÄŸru:" : "Correct:"} {correctCount}
+          </Text>
+        </View>
+
+        <View style={styles.track}>
+          <View
+            style={[
+              styles.fill,
+              {
+                width: `${
+                  ((index + 1) / questions.length) * 100
+                }%`,
+              },
+            ]}
+          />
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>
+          {tr ? "SORU" : "QUESTION"} {index + 1}
+        </Text>
+
+        <Text style={styles.question}>
+          {question.question}
+        </Text>
+
+        {question.options.map((option, i) => {
+          const correct =
+            submitted && i === question.correctAnswer;
+
+          const wrong =
+            submitted && selected === i && !isCorrect;
+
+          return (
+            <Pressable
+              key={`${question.id}_${i}`}
+              disabled={submitted || saving}
+              onPress={() => setSelected(i)}
+              style={[
+                styles.option,
+                selected === i &&
+                  !submitted &&
+                  styles.selected,
+                correct && styles.correct,
+                wrong && styles.wrong,
+              ]}
+            >
+              <Text style={styles.optionText}>
+                {String.fromCharCode(65 + i)}. {option}
+              </Text>
+            </Pressable>
+          );
+        })}
+
+        {submitted && (
+          <View style={styles.explanation}>
+            <Text style={styles.explanationTitle}>
+              {isCorrect
+                ? tr
+                  ? "DoÄŸru cevap!"
+                  : "Correct answer!"
+                : tr
+                  ? "YanlÄ±ÅŸ cevap"
+                  : "Incorrect answer"}
+            </Text>
+
+            <Text style={styles.description}>
+              {question.explanation}
+            </Text>
+          </View>
+        )}
+
+        <Pressable
+          style={[
+            styles.button,
+            (selected === null || saving) &&
+              !submitted &&
+              styles.disabled,
+          ]}
+          disabled={
+            (!submitted && selected === null) || saving
+          }
+          onPress={submitted ? nextQuestion : submitAnswer}
+        >
+          {saving ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={styles.buttonText}>
+              {submitted
+                ? index < questions.length - 1
+                  ? tr
+                    ? "Sonraki Soru"
+                    : "Next Question"
+                  : tr
+                    ? "SonuÃ§larÄ± GÃ¶r"
+                    : "See Results"
+                : tr
+                  ? "CevabÄ± Kontrol Et"
+                  : "Check Answer"}
+            </Text>
+          )}
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#081426",
+  },
+  content: {
+    padding: 20,
+    paddingBottom: 40,
+  },
+  center: {
+    flex: 1,
+    backgroundColor: "#081426",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 25,
+  },
+  centerContent: {
+    flexGrow: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 25,
+  },
+  icon: {
+    fontSize: 48,
+    marginBottom: 15,
+  },
+  back: {
+    color: "#93C5FD",
+    fontSize: 16,
+    marginBottom: 22,
+  },
+  eyebrow: {
+    color: "#60A5FA",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 2,
+  },
+  title: {
+    color: "#FFFFFF",
+    fontSize: 25,
+    fontWeight: "800",
+    marginVertical: 10,
+    textAlign: "center",
+  },
+  score: {
+    color: "#60A5FA",
+    fontSize: 48,
+    fontWeight: "900",
+    marginTop: 15,
+  },
+  description: {
+    color: "#9CAFC7",
+    fontSize: 14,
+    lineHeight: 22,
+    textAlign: "center",
+  },
+  progressCard: {
+    backgroundColor: "#12233B",
+    padding: 16,
+    borderRadius: 15,
+    marginTop: 20,
+  },
+  progressRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  progressText: {
+    color: "#C7D7EA",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  track: {
+    height: 7,
+    backgroundColor: "#263B57",
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  fill: {
+    height: 7,
+    backgroundColor: "#3B82F6",
+    borderRadius: 10,
+  },
+  card: {
+    backgroundColor: "#12233B",
+    padding: 19,
+    borderRadius: 17,
+    marginTop: 18,
+  },
+  label: {
+    color: "#60A5FA",
+    fontSize: 11,
+    fontWeight: "800",
+    marginBottom: 12,
+  },
+  question: {
+    color: "#FFFFFF",
+    fontSize: 18,
+    fontWeight: "700",
+    lineHeight: 27,
+    marginBottom: 17,
+  },
+  option: {
+    backgroundColor: "#1A2D47",
+    borderWidth: 1,
+    borderColor: "#304763",
+    borderRadius: 11,
+    padding: 14,
+    marginBottom: 10,
+  },
+  selected: {
+    backgroundColor: "#173B67",
+    borderColor: "#60A5FA",
+  },
+  correct: {
+    backgroundColor: "#123D35",
+    borderColor: "#34D399",
+  },
+  wrong: {
+    backgroundColor: "#49252D",
+    borderColor: "#F87171",
+  },
+  optionText: {
+    color: "#E0EAF6",
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  explanation: {
+    backgroundColor: "#1A2D47",
+    padding: 14,
+    borderRadius: 11,
+    marginTop: 8,
+  },
+  explanationTitle: {
+    color: "#FFFFFF",
+    fontWeight: "800",
+    marginBottom: 7,
+  },
+  resultCard: {
+    width: "100%",
+    backgroundColor: "#12233B",
+    padding: 18,
+    borderRadius: 15,
+    marginVertical: 20,
+  },
+  resultRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingVertical: 10,
+  },
+  resultLabel: {
+    color: "#C7D7EA",
+    fontSize: 14,
+  },
+  resultValue: {
+    color: "#FFFFFF",
+    fontWeight: "800",
+  },
+  correctValue: {
+    color: "#34D399",
+    fontWeight: "800",
+  },
+  wrongValue: {
+    color: "#F87171",
+    fontWeight: "800",
+  },
+  button: {
+    backgroundColor: "#2563EB",
+    borderRadius: 11,
+    padding: 15,
+    alignItems: "center",
+    marginTop: 17,
+  },
+  disabled: {
+    opacity: 0.4,
+  },
+  buttonText: {
+    color: "#FFFFFF",
+    fontWeight: "800",
+  },
+});
+
+
+
+==================================================
+FILE: src\screens\VocabularyScreen.tsx
+==================================================
+
+import React, { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+
+import { learningService } from "../services";
+import type {
+  ExamId,
+  Language,
+  VocabularyWord,
+} from "../types";
+
+type Props = {
+  userId: string;
+  examId: ExamId;
+  language: Language;
+  onBack: () => void;
+};
+
+type QueueMode = "all" | "review";
+
+export default function VocabularyScreen({
+  userId,
+  examId,
+  language,
+  onBack,
+}: Props) {
+  const tr = language === "tr";
+
+  const [words, setWords] = useState<VocabularyWord[]>([]);
+  const [queue, setQueue] = useState<VocabularyWord[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+
+  const [learnedWordIds, setLearnedWordIds] = useState<string[]>([]);
+  const [reviewWordIds, setReviewWordIds] = useState<string[]>([]);
+
+  const [queueMode, setQueueMode] = useState<QueueMode>("all");
+
+  const [showMeaning, setShowMeaning] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  // Kelimeleri ve Firebase'deki ilerlemeyi yÃ¼kle.
+  useEffect(() => {
+    let active = true;
+
+    const loadWords = async () => {
+      try {
+        setLoading(true);
+        setError("");
+
+        const vocabulary = await learningService.getVocabulary(examId);
+
+        const progress =
+          await learningService.getVocabularyProgress(
+            userId,
+            examId,
+            vocabulary.map((word) => word.id)
+          );
+
+        if (!active) return;
+
+        const learnedIds = progress.learnedWordIds;
+        const reviewIds = progress.reviewWordIds;
+
+        setWords(vocabulary);
+        setLearnedWordIds(learnedIds);
+        setReviewWordIds(reviewIds);
+
+        const learnedSet = new Set(learnedIds);
+        const reviewSet = new Set(reviewIds);
+
+        // Ã–nce tekrar kelimeleri, sonra yeni kelimeler.
+        const orderedWords = [
+          ...vocabulary.filter(
+            (word) =>
+              !learnedSet.has(word.id) &&
+              reviewSet.has(word.id)
+          ),
+          ...vocabulary.filter(
+            (word) =>
+              !learnedSet.has(word.id) &&
+              !reviewSet.has(word.id)
+          ),
+        ];
+
+        setQueue(orderedWords);
+        setCurrentIndex(0);
+        setQueueMode("all");
+        setShowMeaning(false);
+      } catch (err) {
+        console.error("Vocabulary loading error:", err);
+
+        if (active) {
+          setError(
+            tr
+              ? "Kelimeler veya ilerleme bilgileri yÃ¼klenemedi. LÃ¼tfen tekrar dene."
+              : "Vocabulary or progress could not be loaded. Please try again."
+          );
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadWords();
+
+    return () => {
+      active = false;
+    };
+  }, [userId, examId, tr]);
+
+  const currentWord = queue[currentIndex];
+
+  const totalWords = words.length;
+  const learnedCount = learnedWordIds.length;
+  const reviewCount = reviewWordIds.length;
+
+  const progressPercentage =
+    totalWords > 0
+      ? Math.min((learnedCount / totalWords) * 100, 100)
+      : 0;
+
+  // Ã–ÄŸrenilmemiÅŸ kelimelerden Ã§alÄ±ÅŸma kuyruÄŸunu oluÅŸtur.
+  const startLearning = () => {
+    const learnedSet = new Set(learnedWordIds);
+    const reviewSet = new Set(reviewWordIds);
+
+    const nextQueue = [
+      ...words.filter(
+        (word) =>
+          !learnedSet.has(word.id) &&
+          reviewSet.has(word.id)
+      ),
+      ...words.filter(
+        (word) =>
+          !learnedSet.has(word.id) &&
+          !reviewSet.has(word.id)
+      ),
+    ];
+
+    setQueue(nextQueue);
+    setCurrentIndex(0);
+    setQueueMode("all");
+    setShowMeaning(false);
+  };
+
+  // YalnÄ±zca tekrar listesine alÄ±nmÄ±ÅŸ kelimeleri aÃ§.
+  const startReview = () => {
+    const reviewSet = new Set(reviewWordIds);
+
+    const reviewQueue = words.filter((word) =>
+      reviewSet.has(word.id)
+    );
+
+    setQueue(reviewQueue);
+    setCurrentIndex(0);
+    setQueueMode("review");
+    setShowMeaning(false);
+  };
+
+  // Kelime durumunu Firebase'e kaydet ve yerel listeleri gÃ¼ncelle.
+  const handleReview = async (knewIt: boolean) => {
+    if (!currentWord || saving) return;
+
+    const wordId = currentWord.id;
+
+    try {
+      setSaving(true);
+
+      await learningService.markWordReviewed(
+        userId,
+        wordId,
+        knewIt,
+        examId
+      );
+
+      if (knewIt) {
+        // Ã–ÄŸrenilen kelime Ã¶ÄŸrenilmiÅŸ listesine eklenir.
+        setLearnedWordIds((previous) =>
+          previous.includes(wordId)
+            ? previous
+            : [...previous, wordId]
+        );
+
+        // Tekrar listesinden Ã§Ä±karÄ±lÄ±r.
+        setReviewWordIds((previous) =>
+          previous.filter((id) => id !== wordId)
+        );
+      } else {
+        // Tekrar iÅŸaretlenen kelime Ã¶ÄŸrenilmiÅŸ listesinden Ã§Ä±karÄ±lÄ±r.
+        setLearnedWordIds((previous) =>
+          previous.filter((id) => id !== wordId)
+        );
+
+        // Tekrar listesine eklenir.
+        setReviewWordIds((previous) =>
+          previous.includes(wordId)
+            ? previous
+            : [...previous, wordId]
+        );
+      }
+
+      setShowMeaning(false);
+      setCurrentIndex((previous) => previous + 1);
+    } catch (err) {
+      console.error("Vocabulary progress saving error:", err);
+
+      Alert.alert(
+        tr ? "Hata" : "Error",
+        tr
+          ? "Kelime ilerlemen Firebase'e kaydedilemedi. LÃ¼tfen tekrar dene."
+          : "Your vocabulary progress could not be saved. Please try again."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#79A5FF" />
+        <Text style={styles.loadingText}>
+          {tr
+            ? "Kelimeler ve ilerlemen yÃ¼kleniyor..."
+            : "Loading vocabulary and progress..."}
+        </Text>
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.message}>{error}</Text>
+
+        <Pressable style={styles.button} onPress={onBack}>
+          <Text style={styles.buttonText}>
+            {tr ? "Geri DÃ¶n" : "Go Back"}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (words.length === 0) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.emptyIcon}>ğŸ“š</Text>
+
+        <Text style={styles.emptyTitle}>
+          {tr ? "HenÃ¼z kelime yok" : "No vocabulary yet"}
+        </Text>
+
+        <Text style={styles.emptyDescription}>
+          {tr
+            ? "Bu modÃ¼l iÃ§in henÃ¼z yayÄ±mlanmÄ±ÅŸ kelime eklenmemiÅŸ."
+            : "There are no published words for this module yet."}
+        </Text>
+
+        <Pressable style={styles.button} onPress={onBack}>
+          <Text style={styles.buttonText}>
+            {tr ? "Geri DÃ¶n" : "Go Back"}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  // Ã‡alÄ±ÅŸÄ±lacak kelime kalmadÄ±ÄŸÄ±nda sonuÃ§ ekranÄ±.
+  if (!currentWord || currentIndex >= queue.length) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.emptyIcon}>ğŸ‰</Text>
+
+        <Text style={styles.emptyTitle}>
+          {queueMode === "review"
+            ? tr
+              ? "Tekrar listesini tamamladÄ±n!"
+              : "Review list completed!"
+            : tr
+              ? "Harika iÅŸ Ã§Ä±kardÄ±n!"
+              : "Great job!"}
+        </Text>
+
+        <Text style={styles.emptyDescription}>
+          {tr
+            ? "Kelime ilerlemen kaydedildi. Ã–ÄŸrendiklerin sonraki giriÅŸinde de korunacak."
+            : "Your vocabulary progress has been saved and will be available next time."}
+        </Text>
+
+        <View style={styles.summaryCard}>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>
+              {tr ? "Toplam kelime" : "Total words"}
+            </Text>
+            <Text style={styles.summaryValue}>{totalWords}</Text>
+          </View>
+
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>
+              {tr ? "Ã–ÄŸrenilen" : "Learned"}
+            </Text>
+            <Text style={styles.summaryValue}>{learnedCount}</Text>
+          </View>
+
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>
+              {tr ? "Tekrar edilecek" : "To review"}
+            </Text>
+            <Text style={styles.summaryValue}>{reviewCount}</Text>
+          </View>
+        </View>
+
+        {reviewCount > 0 && (
+          <Pressable
+            style={styles.reviewListButton}
+            onPress={startReview}
+          >
+            <Text style={styles.buttonText}>
+              {tr
+                ? `Tekrar Listesini AÃ§ (${reviewCount})`
+                : `Open Review List (${reviewCount})`}
+            </Text>
+          </Pressable>
+        )}
+
+        {learnedCount < totalWords && (
+          <Pressable style={styles.button} onPress={startLearning}>
+            <Text style={styles.buttonText}>
+              {tr ? "Ã–ÄŸrenmeye Devam Et" : "Continue Learning"}
+            </Text>
+          </Pressable>
+        )}
+
+        <Pressable style={styles.backButton} onPress={onBack}>
+          <Text style={styles.backText}>
+            {tr ? "Ana Sayfaya DÃ¶n" : "Back to Home"}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <Pressable onPress={onBack} style={styles.backButton}>
+          <Text style={styles.backText}>
+            â€¹ {tr ? "Geri DÃ¶n" : "Go Back"}
+          </Text>
+        </Pressable>
+
+        <Text style={styles.brand}>ACADEMIC ENGLISH</Text>
+
+        <Text style={styles.title}>
+          {tr ? "Kelime Ã–ÄŸren" : "Vocabulary"}
+        </Text>
+
+        <Text style={styles.subtitle}>
+          {tr
+            ? "Kelimeleri Ã¶ÄŸren, tekrar et ve ilerlemeni takip et."
+            : "Learn words, review them and track your progress."}
+        </Text>
+
+        <View style={styles.statsContainer}>
+          <View style={styles.statCard}>
+            <Text style={styles.statNumber}>{totalWords}</Text>
+            <Text style={styles.statLabel}>
+              {tr ? "Toplam" : "Total"}
+            </Text>
+          </View>
+
+          <View style={styles.statCard}>
+            <Text style={styles.statNumber}>{learnedCount}</Text>
+            <Text style={styles.statLabel}>
+              {tr ? "Ã–ÄŸrenildi" : "Learned"}
+            </Text>
+          </View>
+
+          <View style={styles.statCard}>
+            <Text style={styles.statNumber}>{reviewCount}</Text>
+            <Text style={styles.statLabel}>
+              {tr ? "Tekrar" : "Review"}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.progressInfo}>
+          <Text style={styles.progressText}>
+            {tr
+              ? "Genel Ã¶ÄŸrenme ilerlemesi"
+              : "Overall learning progress"}
+          </Text>
+
+          <Text style={styles.progressText}>
+            %{Math.round(progressPercentage)}
+          </Text>
+        </View>
+
+        <View style={styles.progressTrack}>
+          <View
+            style={[
+              styles.progressFill,
+              { width: `${progressPercentage}%` },
+            ]}
+          />
+        </View>
+
+        <View style={styles.sessionInfo}>
+          <Text style={styles.sessionText}>
+            {queueMode === "review"
+              ? tr
+                ? "Tekrar Listesi"
+                : "Review List"
+              : tr
+                ? "Kelime Ã–ÄŸrenme"
+                : "Vocabulary Learning"}
+          </Text>
+
+          <Text style={styles.sessionText}>
+            {currentIndex + 1} / {queue.length}
+          </Text>
+        </View>
+
+        <View style={styles.sessionTrack}>
+          <View
+            style={[
+              styles.sessionFill,
+              {
+                width: `${
+                  queue.length > 0
+                    ? (currentIndex / queue.length) * 100
+                    : 0
+                }%`,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={styles.wordCard}>
+          <Text style={styles.wordLabel}>
+            {tr ? "KELÄ°ME" : "WORD"}
+          </Text>
+
+          <Text style={styles.word}>{currentWord.word}</Text>
+
+          {currentWord.pronunciation ? (
+            <Text style={styles.pronunciation}>
+              {currentWord.pronunciation}
+            </Text>
+          ) : null}
+
+          <View style={styles.divider} />
+
+          {showMeaning ? (
+            <>
+              <Text style={styles.meaningLabel}>
+                {tr ? "ANLAMI" : "MEANING"}
+              </Text>
+
+              <Text style={styles.meaning}>
+                {currentWord.meaning}
+              </Text>
+
+              {currentWord.example ? (
+                <>
+                  <Text style={styles.exampleLabel}>
+                    {tr ? "Ã–RNEK CÃœMLE" : "EXAMPLE"}
+                  </Text>
+
+                  <Text style={styles.example}>
+                    {currentWord.example}
+                  </Text>
+                </>
+              ) : null}
+
+              {currentWord.exampleMeaning ? (
+                <Text style={styles.exampleMeaning}>
+                  {currentWord.exampleMeaning}
+                </Text>
+              ) : null}
+            </>
+          ) : (
+            <Pressable
+              style={styles.revealButton}
+              onPress={() => setShowMeaning(true)}
+            >
+              <Text style={styles.revealButtonText}>
+                {tr ? "AnlamÄ± GÃ¶ster" : "Show Meaning"}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+
+        {showMeaning && (
+          <View style={styles.actions}>
+            <Pressable
+              style={[
+                styles.againButton,
+                saving && styles.disabledButton,
+              ]}
+              disabled={saving}
+              onPress={() => handleReview(false)}
+            >
+              <Text style={styles.actionText}>
+                {tr ? "Tekrar Et" : "Review Again"}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={[
+                styles.learnedButton,
+                saving && styles.disabledButton,
+              ]}
+              disabled={saving}
+              onPress={() => handleReview(true)}
+            >
+              <Text style={styles.actionText}>
+                {tr ? "Ã–ÄŸrendim âœ“" : "I Learned It âœ“"}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {saving && (
+          <ActivityIndicator
+            color="#79A5FF"
+            style={{ marginTop: 18 }}
+          />
+        )}
+
+        {reviewCount > 0 && queueMode !== "review" && (
+          <Pressable
+            style={styles.reviewShortcut}
+            onPress={startReview}
+            disabled={saving}
+          >
+            <Text style={styles.reviewShortcutText}>
+              {tr
+                ? `Tekrar listesine git (${reviewCount})`
+                : `Go to review list (${reviewCount})`}
+            </Text>
+          </Pressable>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#101D3A",
+  },
+  content: {
+    padding: 23,
+    paddingBottom: 45,
+  },
+  center: {
+    flex: 1,
+    backgroundColor: "#101D3A",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 25,
+  },
+  loadingText: {
+    color: "#FFFFFF",
+    marginTop: 15,
+    textAlign: "center",
+  },
+  message: {
+    color: "#FFFFFF",
+    textAlign: "center",
+    marginBottom: 20,
+  },
+  brand: {
+    color: "#91A9E8",
+    fontSize: 12,
+    fontWeight: "bold",
+    letterSpacing: 2,
+    marginTop: 25,
+    marginBottom: 15,
+  },
+  title: {
+    color: "#FFFFFF",
+    fontSize: 29,
+    fontWeight: "bold",
+  },
+  subtitle: {
+    color: "#B8C4DC",
+    fontSize: 14,
+    marginTop: 9,
+    marginBottom: 22,
+  },
+  backButton: {
+    alignSelf: "flex-start",
+    paddingVertical: 8,
+  },
+  backText: {
+    color: "#79A5FF",
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  statsContainer: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 22,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: "#1B2B50",
+    borderRadius: 13,
+    paddingVertical: 15,
+    alignItems: "center",
+  },
+  statNumber: {
+    color: "#FFFFFF",
+    fontSize: 23,
+    fontWeight: "bold",
+  },
+  statLabel: {
+    color: "#AAB9D5",
+    fontSize: 11,
+    marginTop: 5,
+  },
+  progressInfo: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+  progressText: {
+    color: "#C3CCE0",
+    fontSize: 12,
+  },
+  progressTrack: {
+    height: 8,
+    backgroundColor: "#30446D",
+    borderRadius: 10,
+    overflow: "hidden",
+    marginBottom: 22,
+  },
+  progressFill: {
+    height: "100%",
+    backgroundColor: "#287B69",
+    borderRadius: 10,
+  },
+  sessionInfo: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 9,
+  },
+  sessionText: {
+    color: "#C3CCE0",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  sessionTrack: {
+    height: 6,
+    backgroundColor: "#30446D",
+    borderRadius: 10,
+    overflow: "hidden",
+    marginBottom: 23,
+  },
+  sessionFill: {
+    height: "100%",
+    backgroundColor: "#79A5FF",
+    borderRadius: 10,
+  },
+  wordCard: {
+    backgroundColor: "#1B2B50",
+    borderRadius: 20,
+    padding: 23,
+    minHeight: 290,
+  },
+  wordLabel: {
+    color: "#91A9E8",
+    fontSize: 11,
+    fontWeight: "bold",
+    letterSpacing: 2,
+  },
+  word: {
+    color: "#FFFFFF",
+    fontSize: 32,
+    fontWeight: "bold",
+    marginTop: 17,
+  },
+  pronunciation: {
+    color: "#AAB9D5",
+    fontSize: 14,
+    marginTop: 8,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: "#34466B",
+    marginVertical: 23,
+  },
+  meaningLabel: {
+    color: "#91A9E8",
+    fontSize: 11,
+    fontWeight: "bold",
+    letterSpacing: 2,
+  },
+  meaning: {
+    color: "#FFFFFF",
+    fontSize: 21,
+    fontWeight: "600",
+    marginTop: 9,
+  },
+  exampleLabel: {
+    color: "#91A9E8",
+    fontSize: 11,
+    fontWeight: "bold",
+    marginTop: 23,
+    letterSpacing: 1,
+  },
+  example: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    lineHeight: 23,
+    marginTop: 9,
+  },
+  exampleMeaning: {
+    color: "#AAB9D5",
+    fontSize: 13,
+    lineHeight: 21,
+    marginTop: 7,
+  },
+  revealButton: {
+    backgroundColor: "#263F75",
+    borderRadius: 12,
+    padding: 16,
+    alignItems: "center",
+  },
+  revealButtonText: {
+    color: "#FFFFFF",
+    fontWeight: "bold",
+  },
+  actions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 18,
+  },
+  againButton: {
+    flex: 1,
+    backgroundColor: "#8A5270",
+    borderRadius: 12,
+    padding: 16,
+    alignItems: "center",
+  },
+  learnedButton: {
+    flex: 1,
+    backgroundColor: "#287B69",
+    borderRadius: 12,
+    padding: 16,
+    alignItems: "center",
+  },
+  disabledButton: {
+    opacity: 0.5,
+  },
+  actionText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "bold",
+    textAlign: "center",
+  },
+  reviewShortcut: {
+    marginTop: 20,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: "#263F75",
+    alignItems: "center",
+  },
+  reviewShortcutText: {
+    color: "#FFFFFF",
+    fontWeight: "600",
+    fontSize: 13,
+  },
+  summaryCard: {
+    width: "100%",
+    backgroundColor: "#1B2B50",
+    borderRadius: 15,
+    padding: 18,
+    marginVertical: 20,
+  },
+  summaryRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingVertical: 8,
+  },
+  summaryLabel: {
+    color: "#B8C4DC",
+    fontSize: 14,
+  },
+  summaryValue: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "bold",
+  },
+  emptyIcon: {
+    fontSize: 55,
+    marginBottom: 18,
+  },
+  emptyTitle: {
+    color: "#FFFFFF",
+    fontSize: 23,
+    fontWeight: "bold",
+    textAlign: "center",
+  },
+  emptyDescription: {
+    color: "#B8C4DC",
+    textAlign: "center",
+    lineHeight: 22,
+    marginTop: 12,
+    marginBottom: 22,
+  },
+  button: {
+    backgroundColor: "#668FF0",
+    paddingHorizontal: 25,
+    paddingVertical: 15,
+    borderRadius: 12,
+    marginTop: 10,
+  },
+  reviewListButton: {
+    backgroundColor: "#287B69",
+    paddingHorizontal: 25,
+    paddingVertical: 15,
+    borderRadius: 12,
+    marginTop: 10,
+    width: "100%",
+    alignItems: "center",
+  },
+  buttonText: {
+    color: "#FFFFFF",
+    fontWeight: "bold",
+    textAlign: "center",
+  },
+});
+
+
+
+==================================================
+FILE: src\screens\ReadingScreen.tsx
+==================================================
+
+import React, { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+
+import type {
+  ExamId,
+  Language,
+  ReadingPassage,
+  PracticeQuestion,
+} from "../types";
+
+import { learningService } from "../services";
+import { aiService } from "../services/aiService";
+
+type Props = {
+  userId: string;
+  examId: ExamId;
+  language: Language;
+  onBack: () => void;
+};
+
+type AiVocabularyItem = {
+  word: string;
+  meaning: string;
+  englishMeaning?: string;
+  example?: string;
+};
+
+function getQuestionAnswerIndex(
+  answer: unknown,
+  options: string[]
+): number {
+  if (typeof answer === "number") {
+    return Number.isInteger(answer) &&
+      answer >= 0 &&
+      answer < options.length
+      ? answer
+      : -1;
+  }
+
+  if (typeof answer === "string") {
+    const normalized = answer.trim();
+
+    const letterMatch = normalized.match(/^([A-E])$/i);
+
+    if (letterMatch) {
+      const index =
+        letterMatch[1].toUpperCase().charCodeAt(0) - 65;
+
+      return index < options.length ? index : -1;
+    }
+
+    const numericAnswer = Number(normalized);
+
+    if (
+      normalized !== "" &&
+      Number.isInteger(numericAnswer) &&
+      numericAnswer >= 0 &&
+      numericAnswer < options.length
+    ) {
+      return numericAnswer;
+    }
+
+    const optionIndex = options.findIndex(
+      (option) =>
+        option.trim().toLowerCase() === normalized.toLowerCase()
+    );
+
+    if (optionIndex >= 0) return optionIndex;
+  }
+
+  return -1;
+}
+
+function extractArray(value: any): any[] {
+  if (Array.isArray(value)) return value;
+
+  const candidates = [
+    value?.questions,
+    value?.vocabulary,
+    value?.words,
+    value?.data,
+    value?.data?.questions,
+    value?.data?.vocabulary,
+    value?.data?.words,
+    value?.result?.questions,
+    value?.result?.vocabulary,
+    value?.result?.words,
+    value?.result?.data,
+  ];
+
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) return candidate;
+  }
+
+  return [];
+}
+
+function normalizeQuestionOptions(value: any): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .map((option) => {
+        if (typeof option === "object" && option !== null) {
+          return String(
+            option.text ??
+              option.option ??
+              option.value ??
+              option.answer ??
+              ""
+          );
+        }
+
+        return String(option ?? "");
+      })
+      .filter((option) => option.trim().length > 0);
+  }
+
+  if (typeof value === "object" && value !== null) {
+    return ["A", "B", "C", "D", "E"]
+      .filter(
+        (key) =>
+          value[key] !== undefined &&
+          value[key] !== null
+      )
+      .map((key) => {
+        const option = value[key];
+
+        if (typeof option === "object" && option !== null) {
+          return String(
+            option.text ??
+              option.option ??
+              option.value ??
+              option.answer ??
+              ""
+          );
+        }
+
+        return String(option);
+      })
+      .filter((option) => option.trim().length > 0);
+  }
+
+  return [];
+}
+
+export default function ReadingScreen({
+  userId,
+  examId,
+  language,
+  onBack,
+}: Props) {
+  const tr = language === "tr";
+
+  const [passages, setPassages] = useState<ReadingPassage[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // Ã–ÄŸrencinin aÃ§Ä±k isteÄŸiyle oluÅŸturulan geÃ§ici AI iÃ§erikleri.
+  // Bu iÃ§erikler yÃ¶netici paneline kaydedilmez.
+  const [aiQuestions, setAiQuestions] = useState<PracticeQuestion[]>([]);
+  const [aiVocabulary, setAiVocabulary] = useState<AiVocabularyItem[]>([]);
+
+  const [aiTestLoading, setAiTestLoading] = useState(false);
+  const [aiVocabularyLoading, setAiVocabularyLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadReading() {
+      try {
+        setLoading(true);
+        setError("");
+
+        const data = await learningService.getReading(examId);
+
+        if (active) {
+          setPassages(data);
+          setCurrentIndex(0);
+          setQuestionIndex(0);
+          setSelectedAnswer(null);
+          setSubmitted(false);
+          setAiQuestions([]);
+          setAiVocabulary([]);
+        }
+      } catch (err) {
+        console.error("Reading loading error:", err);
+
+        if (active) {
+          setError(
+            tr
+              ? "Okuma iÃ§erikleri yÃ¼klenemedi."
+              : "Reading content could not be loaded."
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadReading();
+
+    return () => {
+      active = false;
+    };
+  }, [examId, tr]);
+
+  const currentPassage = passages[currentIndex];
+
+  // AI testi varsa onu, yoksa yÃ¶netici tarafÄ±ndan yayÄ±mlanan sorularÄ± gÃ¶ster.
+  const isAiGeneratedTest = aiQuestions.length > 0;
+
+  const questions = isAiGeneratedTest
+    ? aiQuestions
+    : currentPassage?.questions ?? [];
+
+  const currentQuestion: PracticeQuestion | undefined =
+    questions[questionIndex];
+
+  const isCorrect =
+    submitted &&
+    currentQuestion !== undefined &&
+    selectedAnswer === currentQuestion.correctAnswer;
+
+  // Ã–ÄŸrenci butona bastÄ±ÄŸÄ±nda AI testi oluÅŸturulur.
+  async function handleGenerateAiTest() {
+    if (!currentPassage || aiTestLoading) return;
+
+    try {
+      setAiTestLoading(true);
+
+      const result = await aiService.generateReadingTest({
+        passage: currentPassage.content,
+        level: currentPassage.level,
+      });
+
+      const rawQuestions = extractArray(result);
+
+      if (rawQuestions.length === 0) {
+        throw new Error(
+          tr
+            ? "AI geÃ§erli bir soru listesi oluÅŸturamadÄ±."
+            : "AI could not generate a valid question list."
+        );
+      }
+
+      const generatedQuestions: PracticeQuestion[] = rawQuestions
+        .map((item: any, index: number) => {
+          const options = normalizeQuestionOptions(item?.options);
+
+          const answerValue =
+            item?.correctAnswer ??
+            item?.correct_answer ??
+            item?.answer ??
+            item?.correctOption ??
+            item?.correct_option;
+
+          const correctAnswer = getQuestionAnswerIndex(
+            answerValue,
+            options
+          );
+
+          const questionText =
+            item?.question ??
+            item?.questionText ??
+            item?.text;
+
+          if (
+            !questionText ||
+            options.length < 2 ||
+            correctAnswer < 0
+          ) {
+            return null;
+          }
+
+          return {
+            id: `ai-reading-${currentIndex}-${Date.now()}-${index}`,
+            question: String(questionText),
+            options,
+            correctAnswer,
+            explanation: String(
+              item?.explanation ??
+                item?.answerExplanation ??
+                item?.answer_explanation ??
+                item?.reason ??
+                ""
+            ),
+          } as PracticeQuestion;
+        })
+        .filter(
+          (question): question is PracticeQuestion =>
+            question !== null
+        );
+
+      if (generatedQuestions.length === 0) {
+        throw new Error(
+          tr
+            ? "AI sorularÄ± oluÅŸturdu ancak seÃ§enekler veya doÄŸru cevaplar geÃ§erli deÄŸil. Sunucu yanÄ±tÄ±nÄ± kontrol et."
+            : "AI returned questions, but their options or correct answers are invalid. Check the server response."
+        );
+      }
+
+      setAiQuestions(generatedQuestions);
+      setQuestionIndex(0);
+      setSelectedAnswer(null);
+      setSubmitted(false);
+
+      Alert.alert(
+        tr ? "Test hazÄ±r!" : "Test ready!",
+        tr
+          ? `${generatedQuestions.length} soru oluÅŸturuldu. BaÅŸarÄ±lar!`
+          : `${generatedQuestions.length} questions generated. Good luck!`
+      );
+    } catch (err: any) {
+      console.error("AI reading test error:", err);
+
+      Alert.alert(
+        tr ? "Test oluÅŸturulamadÄ±" : "Could not generate test",
+        err?.message ||
+          (tr
+            ? "AI test oluÅŸtururken bir hata oluÅŸtu."
+            : "An error occurred while generating the AI test.")
+      );
+    } finally {
+      setAiTestLoading(false);
+    }
+  }
+
+  // Ã–ÄŸrenci butona bastÄ±ÄŸÄ±nda metindeki Ã¶nemli kelimeler Ã§Ä±karÄ±lÄ±r.
+  async function handleGenerateAiVocabulary() {
+    if (!currentPassage || aiVocabularyLoading) return;
+
+    try {
+      setAiVocabularyLoading(true);
+
+      const result = await aiService.generateReadingVocabulary({
+        passage: currentPassage.content,
+        level: currentPassage.level,
+      });
+
+      const rawWords = extractArray(result);
+
+      if (rawWords.length === 0) {
+        throw new Error(
+          tr
+            ? "AI Ã¶nemli kelime listesi oluÅŸturamadÄ±."
+            : "AI could not generate a vocabulary list."
+        );
+      }
+
+      const generatedWords: AiVocabularyItem[] = rawWords
+        .map((item: any) => {
+          if (typeof item === "string") {
+            return {
+              word: item,
+              meaning: "",
+            };
+          }
+
+          const word =
+            item?.word ??
+            item?.english ??
+            item?.term ??
+            item?.vocabulary ??
+            item?.englishWord;
+
+          const meaning =
+            item?.turkishMeaning ??
+            item?.turkish_meaning ??
+            item?.meaning ??
+            item?.translation ??
+            item?.turkish ??
+            item?.definition ??
+            "";
+
+          const englishMeaning =
+            item?.englishMeaning ??
+            item?.english_meaning ??
+            item?.definitionEnglish;
+
+          const example =
+            item?.example ??
+            item?.sourceText ??
+            item?.source_text ??
+            item?.context ??
+            "";
+
+          if (!word) return null;
+
+          return {
+            word: String(word),
+            meaning: String(meaning),
+            englishMeaning: englishMeaning
+              ? String(englishMeaning)
+              : undefined,
+            example: example ? String(example) : undefined,
+          };
+        })
+        .filter(
+          (item): item is AiVocabularyItem => item !== null
+        );
+
+      if (generatedWords.length === 0) {
+        throw new Error(
+          tr
+            ? "AI geÃ§erli kelime bilgisi dÃ¶ndÃ¼rmedi."
+            : "AI did not return valid vocabulary data."
+        );
+      }
+
+      setAiVocabulary(generatedWords);
+    } catch (err: any) {
+      console.error("AI reading vocabulary error:", err);
+
+      Alert.alert(
+        tr
+          ? "Kelime listesi oluÅŸturulamadÄ±"
+          : "Could not generate vocabulary",
+        err?.message ||
+          (tr
+            ? "Ã–nemli kelimeler Ã§Ä±karÄ±lÄ±rken bir hata oluÅŸtu."
+            : "An error occurred while extracting important words.")
+      );
+    } finally {
+      setAiVocabularyLoading(false);
+    }
+  }
+
+  async function handleSubmit() {
+    if (!currentQuestion || selectedAnswer === null || submitted) return;
+
+    const correct = selectedAnswer === currentQuestion.correctAnswer;
+
+    // Ã–ÄŸrencinin isteÄŸiyle oluÅŸturulan AI testleri kaydedilmez.
+    if (isAiGeneratedTest) {
+      setSubmitted(true);
+      return;
+    }
+
+    // YalnÄ±zca yÃ¶netici tarafÄ±ndan yayÄ±mlanan sorularÄ±n cevaplarÄ± kaydedilir.
+    try {
+      await learningService.saveAnswer(
+        userId,
+        currentQuestion.id,
+        selectedAnswer,
+        correct
+      );
+
+      setSubmitted(true);
+    } catch (err) {
+      console.error("Reading answer save error:", err);
+
+      Alert.alert(
+        tr ? "Hata" : "Error",
+        tr
+          ? "CevabÄ±nÄ±z kaydedilemedi. Tekrar deneyin."
+          : "Your answer could not be saved. Please try again."
+      );
+    }
+  }
+
+  function resetCurrentActivity() {
+    setQuestionIndex(0);
+    setSelectedAnswer(null);
+    setSubmitted(false);
+    setAiQuestions([]);
+    setAiVocabulary([]);
+  }
+
+  function handleNextQuestion() {
+    if (!currentPassage) return;
+
+    if (questionIndex < questions.length - 1) {
+      setQuestionIndex((previous) => previous + 1);
+      setSelectedAnswer(null);
+      setSubmitted(false);
+      return;
+    }
+
+    if (currentIndex < passages.length - 1) {
+      setCurrentIndex((previous) => previous + 1);
+      resetCurrentActivity();
+      return;
+    }
+
+    setCurrentIndex(passages.length);
+  }
+
+  function handleRestart() {
+    setCurrentIndex(0);
+    resetCurrentActivity();
+  }
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#60A5FA" />
+        <Text style={styles.loadingText}>
+          {tr
+            ? "Okuma iÃ§erikleri yÃ¼kleniyor..."
+            : "Loading reading content..."}
+        </Text>
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.errorText}>{error}</Text>
+
+        <Pressable style={styles.primaryButton} onPress={onBack}>
+          <Text style={styles.buttonText}>
+            {tr ? "Geri DÃ¶n" : "Go Back"}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (passages.length === 0) {
+    return (
+      <View style={styles.container}>
+        <Pressable onPress={onBack} style={styles.backButton}>
+          <Text style={styles.backText}>
+            â€¹ {tr ? "Geri" : "Back"}
+          </Text>
+        </Pressable>
+
+        <View style={styles.center}>
+          <Text style={styles.emptyIcon}>ğŸ“–</Text>
+
+          <Text style={styles.emptyTitle}>
+            {tr ? "HenÃ¼z okuma iÃ§eriÄŸi yok" : "No reading content yet"}
+          </Text>
+
+          <Text style={styles.emptyDescription}>
+            {tr
+              ? "YÃ¶netici tarafÄ±ndan okuma metinleri yÃ¼klendiÄŸinde burada gÃ¶rÃ¼necek."
+              : "Reading passages will appear here when uploaded by the administrator."}
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  if (currentIndex >= passages.length) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.center}>
+          <Text style={styles.emptyIcon}>ğŸ‰</Text>
+
+          <Text style={styles.emptyTitle}>
+            {tr
+              ? "Okuma Ã§alÄ±ÅŸmasÄ± tamamlandÄ±!"
+              : "Reading practice completed!"}
+          </Text>
+
+          <Text style={styles.emptyDescription}>
+            {tr
+              ? "TÃ¼m metinleri ve sorularÄ± tamamladÄ±n."
+              : "You completed all passages and questions."}
+          </Text>
+
+          <Pressable style={styles.primaryButton} onPress={handleRestart}>
+            <Text style={styles.buttonText}>
+              {tr ? "Yeniden BaÅŸla" : "Start Again"}
+            </Text>
+          </Pressable>
+
+          <Pressable style={styles.secondaryButton} onPress={onBack}>
+            <Text style={styles.secondaryButtonText}>
+              {tr ? "Ana Sayfaya DÃ¶n" : "Back to Home"}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <Pressable onPress={onBack} style={styles.backButton}>
+          <Text style={styles.backText}>
+            â€¹ {tr ? "Geri" : "Back"}
+          </Text>
+        </Pressable>
+
+        <View style={styles.header}>
+          <Text style={styles.eyebrow}>
+            {tr ? "OKUMA ALANI" : "READING AREA"}
+          </Text>
+
+          <Text style={styles.title}>
+            {tr ? "Okuma ve Paragraf" : "Reading Practice"}
+          </Text>
+
+          <Text style={styles.subtitle}>
+            {tr
+              ? "Metni oku, sorularÄ± cevapla ve kendini geliÅŸtir."
+              : "Read the passage, answer the questions and improve."}
+          </Text>
+        </View>
+
+        <View style={styles.progressCard}>
+          <View style={styles.progressTop}>
+            <Text style={styles.progressLabel}>
+              {tr ? "Metin" : "Passage"} {currentIndex + 1} / {passages.length}
+            </Text>
+
+            <Text style={styles.progressLabel}>
+              {questions.length > 0
+                ? `${tr ? "Soru" : "Question"} ${questionIndex + 1} / ${questions.length}`
+                : tr
+                  ? "Sorusu yok"
+                  : "No questions"}
+            </Text>
+          </View>
+
+          <View style={styles.progressTrack}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${
+                    ((currentIndex + 1) / passages.length) * 100
+                  }%`,
+                },
+              ]}
+            />
+          </View>
+        </View>
+
+        <View style={styles.passageCard}>
+          <Text style={styles.sectionLabel}>
+            {tr ? "OKUMA METNÄ°" : "READING PASSAGE"}
+          </Text>
+
+          <Text style={styles.passageTitle}>
+            {currentPassage.title}
+          </Text>
+
+          <Text style={styles.levelText}>
+            {tr ? "Seviye:" : "Level:"} {currentPassage.level}
+          </Text>
+
+          <View style={styles.passageDivider} />
+
+          <Text style={styles.passageContent}>
+            {currentPassage.content}
+          </Text>
+
+          {/* AI iÅŸlemleri sadece Ã¶ÄŸrencinin butona basmasÄ±yla Ã§alÄ±ÅŸÄ±r. */}
+          <View style={styles.aiButtonsContainer}>
+            <Pressable
+              style={[
+                styles.aiButton,
+                aiTestLoading && styles.disabledButton,
+              ]}
+              disabled={aiTestLoading}
+              onPress={handleGenerateAiTest}
+            >
+              {aiTestLoading ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.buttonText}>
+                  {tr ? "ğŸ“ Test OluÅŸtur" : "ğŸ“ Generate Test"}
+                </Text>
+              )}
+            </Pressable>
+
+            <Pressable
+              style={[
+                styles.aiButton,
+                aiVocabularyLoading && styles.disabledButton,
+              ]}
+              disabled={aiVocabularyLoading}
+              onPress={handleGenerateAiVocabulary}
+            >
+              {aiVocabularyLoading ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.buttonText}>
+                  {tr
+                    ? "ğŸ“š Ã–nemli Kelimeleri GÃ¶ster"
+                    : "ğŸ“š Show Important Words"}
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+
+        {aiVocabulary.length > 0 && (
+          <View style={styles.aiVocabularyCard}>
+            <Text style={styles.aiVocabularyTitle}>
+              {tr ? "ğŸ“š Ã–nemli Kelimeler" : "ğŸ“š Important Vocabulary"}
+            </Text>
+
+            {aiVocabulary.map((item, index) => (
+              <View
+                key={`${item.word}-${index}`}
+                style={styles.aiWordItem}
+              >
+                <Text style={styles.aiWord}>{item.word}</Text>
+
+                {item.meaning ? (
+                  <Text style={styles.aiWordMeaning}>
+                    {item.meaning}
+                  </Text>
+                ) : null}
+
+                {item.englishMeaning ? (
+                  <Text style={styles.aiWordEnglishMeaning}>
+                    {item.englishMeaning}
+                  </Text>
+                ) : null}
+
+                {item.example ? (
+                  <Text style={styles.aiWordExample}>
+                    {item.example}
+                  </Text>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        )}
+
+        {isAiGeneratedTest && (
+          <View style={styles.aiNotice}>
+            <Text style={styles.aiNoticeText}>
+              {tr
+                ? "Bu test senin isteÄŸinle yapay zekÃ¢ tarafÄ±ndan oluÅŸturuldu. SonuÃ§larÄ±n yÃ¶netici paneline kaydedilmez."
+                : "This test was generated by AI at your request. Your results are not saved to the admin panel."}
+            </Text>
+          </View>
+        )}
+
+        {questions.length > 0 && currentQuestion ? (
+          <View style={styles.questionCard}>
+            <Text style={styles.sectionLabel}>
+              {tr ? "ANLAMA SORUSU" : "COMPREHENSION QUESTION"}
+            </Text>
+
+            <Text style={styles.questionText}>
+              {currentQuestion.question}
+            </Text>
+
+            {currentQuestion.options.map((option, index) => {
+              const isSelected = selectedAnswer === index;
+              const isAnswer = currentQuestion.correctAnswer === index;
+
+              let optionStyle = styles.option;
+              let optionTextStyle = styles.optionText;
+
+              if (submitted && isAnswer) {
+                optionStyle = styles.correctOption;
+                optionTextStyle = styles.correctOptionText;
+              } else if (submitted && isSelected && !isAnswer) {
+                optionStyle = styles.wrongOption;
+                optionTextStyle = styles.wrongOptionText;
+              } else if (isSelected) {
+                optionStyle = styles.selectedOption;
+                optionTextStyle = styles.selectedOptionText;
+              }
+
+              return (
+                <Pressable
+                  key={`${currentQuestion.id}-${index}`}
+                  style={optionStyle}
+                  disabled={submitted}
+                  onPress={() => setSelectedAnswer(index)}
+                >
+                  <View style={styles.optionRow}>
+                    <View style={styles.optionLetter}>
+                      <Text style={styles.optionLetterText}>
+                        {String.fromCharCode(65 + index)}
+                      </Text>
+                    </View>
+
+                    <Text style={optionTextStyle}>{option}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+
+            {submitted && (
+              <View
+                style={[
+                  styles.feedbackBox,
+                  isCorrect
+                    ? styles.correctFeedback
+                    : styles.wrongFeedback,
+                ]}
+              >
+                <Text style={styles.feedbackTitle}>
+                  {isCorrect
+                    ? tr
+                      ? "DoÄŸru cevap!"
+                      : "Correct answer!"
+                    : tr
+                      ? "YanlÄ±ÅŸ cevap"
+                      : "Incorrect answer"}
+                </Text>
+
+                <Text style={styles.feedbackText}>
+                  {currentQuestion.explanation}
+                </Text>
+              </View>
+            )}
+
+            {!submitted ? (
+              <Pressable
+                style={[
+                  styles.primaryButton,
+                  selectedAnswer === null && styles.disabledButton,
+                ]}
+                disabled={selectedAnswer === null}
+                onPress={handleSubmit}
+              >
+                <Text style={styles.buttonText}>
+                  {tr ? "CevabÄ± Kontrol Et" : "Check Answer"}
+                </Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                style={styles.primaryButton}
+                onPress={handleNextQuestion}
+              >
+                <Text style={styles.buttonText}>
+                  {questionIndex < questions.length - 1
+                    ? tr
+                      ? "Sonraki Soru"
+                      : "Next Question"
+                    : currentIndex < passages.length - 1
+                      ? tr
+                        ? "Sonraki Metin"
+                        : "Next Passage"
+                      : tr
+                        ? "Ã‡alÄ±ÅŸmayÄ± Bitir"
+                        : "Finish Practice"}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        ) : (
+          <View style={styles.questionCard}>
+            <Text style={styles.emptyDescription}>
+              {tr
+                ? "Bu metin iÃ§in henÃ¼z soru eklenmemiÅŸ. Ä°stersen yukarÄ±daki Test OluÅŸtur butonuyla kendin iÃ§in AI testi hazÄ±rlayabilirsin."
+                : "No questions have been added for this passage yet. You can generate your own AI test using the button above."}
+            </Text>
+
+            <Pressable
+              style={styles.primaryButton}
+              onPress={handleNextQuestion}
+            >
+              <Text style={styles.buttonText}>
+                {currentIndex < passages.length - 1
+                  ? tr
+                    ? "Sonraki Metin"
+                    : "Next Passage"
+                  : tr
+                    ? "Ã‡alÄ±ÅŸmayÄ± Bitir"
+                    : "Finish Practice"}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#081426",
+  },
+  scrollContent: {
+    padding: 20,
+    paddingBottom: 40,
+  },
+  center: {
+    flex: 1,
+    backgroundColor: "#081426",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 28,
+  },
+  backButton: {
+    alignSelf: "flex-start",
+    paddingVertical: 10,
+    paddingRight: 16,
+    marginBottom: 18,
+  },
+  backText: {
+    color: "#93C5FD",
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  header: {
+    marginBottom: 22,
+  },
+  eyebrow: {
+    color: "#60A5FA",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 2,
+    marginBottom: 8,
+  },
+  title: {
+    color: "#FFFFFF",
+    fontSize: 27,
+    fontWeight: "800",
+    marginBottom: 8,
+  },
+  subtitle: {
+    color: "#9CAFC7",
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  progressCard: {
+    backgroundColor: "#12233B",
+    padding: 16,
+    borderRadius: 16,
+    marginBottom: 18,
+  },
+  progressTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  progressLabel: {
+    color: "#C7D7EA",
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  progressTrack: {
+    height: 7,
+    backgroundColor: "#263B57",
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: 7,
+    backgroundColor: "#3B82F6",
+    borderRadius: 10,
+  },
+  passageCard: {
+    backgroundColor: "#12233B",
+    padding: 20,
+    borderRadius: 18,
+    marginBottom: 18,
+  },
+  sectionLabel: {
+    color: "#60A5FA",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1.4,
+    marginBottom: 12,
+  },
+  passageTitle: {
+    color: "#FFFFFF",
+    fontSize: 21,
+    fontWeight: "800",
+    marginBottom: 8,
+  },
+  levelText: {
+    color: "#8EA5C1",
+    fontSize: 12,
+  },
+  passageDivider: {
+    height: 1,
+    backgroundColor: "#2B405D",
+    marginVertical: 17,
+  },
+  passageContent: {
+    color: "#E0EAF6",
+    fontSize: 16,
+    lineHeight: 27,
+  },
+  aiButtonsContainer: {
+    marginTop: 20,
+    gap: 10,
+  },
+  aiButton: {
+    backgroundColor: "#2563EB",
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 48,
+  },
+  aiVocabularyCard: {
+    backgroundColor: "#12233B",
+    padding: 20,
+    borderRadius: 18,
+    marginBottom: 18,
+  },
+  aiVocabularyTitle: {
+    color: "#FFFFFF",
+    fontSize: 17,
+    fontWeight: "800",
+    marginBottom: 14,
+  },
+  aiWordItem: {
+    borderBottomWidth: 1,
+    borderBottomColor: "#2B405D",
+    paddingVertical: 12,
+  },
+  aiWord: {
+    color: "#93C5FD",
+    fontSize: 15,
+    fontWeight: "800",
+    marginBottom: 4,
+  },
+  aiWordMeaning: {
+    color: "#E0EAF6",
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  aiWordEnglishMeaning: {
+    color: "#93C5FD",
+    fontSize: 13,
+    lineHeight: 20,
+    marginTop: 4,
+  },
+  aiWordExample: {
+    color: "#9CAFC7",
+    fontSize: 12,
+    fontStyle: "italic",
+    lineHeight: 19,
+    marginTop: 5,
+  },
+  aiNotice: {
+    backgroundColor: "#173B67",
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 18,
+  },
+  aiNoticeText: {
+    color: "#DBEAFE",
+    fontSize: 12,
+    lineHeight: 19,
+  },
+  questionCard: {
+    backgroundColor: "#12233B",
+    padding: 20,
+    borderRadius: 18,
+    marginBottom: 20,
+  },
+  questionText: {
+    color: "#FFFFFF",
+    fontSize: 17,
+    fontWeight: "700",
+    lineHeight: 25,
+    marginBottom: 18,
+  },
+  option: {
+    backgroundColor: "#1A2D47",
+    borderWidth: 1,
+    borderColor: "#304763",
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 10,
+  },
+  selectedOption: {
+    backgroundColor: "#173B67",
+    borderWidth: 1,
+    borderColor: "#60A5FA",
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 10,
+  },
+  correctOption: {
+    backgroundColor: "#123D35",
+    borderWidth: 1,
+    borderColor: "#34D399",
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 10,
+  },
+  wrongOption: {
+    backgroundColor: "#49252D",
+    borderWidth: 1,
+    borderColor: "#F87171",
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 10,
+  },
+  optionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  optionLetter: {
+    width: 29,
+    height: 29,
+    borderRadius: 9,
+    backgroundColor: "#304763",
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 12,
+  },
+  optionLetterText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  optionText: {
+    color: "#DCE8F6",
+    fontSize: 14,
+    flex: 1,
+    lineHeight: 21,
+  },
+  selectedOptionText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    flex: 1,
+    lineHeight: 21,
+  },
+  correctOptionText: {
+    color: "#A7F3D0",
+    fontSize: 14,
+    flex: 1,
+    lineHeight: 21,
+  },
+  wrongOptionText: {
+    color: "#FECACA",
+    fontSize: 14,
+    flex: 1,
+    lineHeight: 21,
+  },
+  feedbackBox: {
+    padding: 15,
+    borderRadius: 12,
+    marginTop: 8,
+    marginBottom: 16,
+  },
+  correctFeedback: {
+    backgroundColor: "#123D35",
+  },
+  wrongFeedback: {
+    backgroundColor: "#49252D",
+  },
+  feedbackTitle: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "800",
+    marginBottom: 6,
+  },
+  feedbackText: {
+    color: "#DCE8F6",
+    fontSize: 13,
+    lineHeight: 21,
+  },
+  primaryButton: {
+    backgroundColor: "#2563EB",
+    paddingVertical: 15,
+    borderRadius: 12,
+    alignItems: "center",
+    marginTop: 10,
+    width: "100%",
+  },
+  disabledButton: {
+    opacity: 0.45,
+  },
+  buttonText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  secondaryButton: {
+    paddingVertical: 14,
+    marginTop: 10,
+  },
+  secondaryButtonText: {
+    color: "#93C5FD",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  loadingText: {
+    color: "#C7D7EA",
+    marginTop: 14,
+    fontSize: 14,
+  },
+  errorText: {
+    color: "#FCA5A5",
+    fontSize: 15,
+    textAlign: "center",
+    marginBottom: 15,
+  },
+  emptyIcon: {
+    fontSize: 48,
+    marginBottom: 18,
+  },
+  emptyTitle: {
+    color: "#FFFFFF",
+    fontSize: 21,
+    fontWeight: "800",
+    textAlign: "center",
+    marginBottom: 10,
+  },
+  emptyDescription: {
+    color: "#9CAFC7",
+    fontSize: 14,
+    lineHeight: 22,
+    textAlign: "center",
+    marginBottom: 15,
+  },
+});
+
+
+
+==================================================
+FILE: src\services\firebaseLearningService.ts
+==================================================
+
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  where,
+  setDoc,
+  serverTimestamp,
+  increment,
+  Timestamp,
+} from "firebase/firestore";
+
+import { db } from "../config/firebase";
+
+import type {
+  LearningService,
+  AnswerMetadata,
+  ListeningExercise,
+  WritingSubmissionInput,
+  WritingSubmission,
+  ActivitySessionInput,
+  ActivitySession,
+} from "./interfaces/LearningService";
+
+import type {
+  ExamId,
+  VocabularyWord,
+  ReadingPassage,
+  WritingTask,
+  PracticeQuestion,
+  ProgressSummary,
+  DailyReview,
+} from "../types";
+
+type DataRecord = {
+  [key: string]: any;
+  id?: string;
+};
+
+export class FirebaseLearningService implements LearningService {
+  private toRecord(value: unknown): DataRecord {
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value)
+    ) {
+      return value as DataRecord;
+    }
+
+    return {};
+  }
+
+  private getContent(item: DataRecord): DataRecord {
+    return this.toRecord(item.content);
+  }
+
+  private getArray(value: unknown): DataRecord[] {
+    if (!Array.isArray(value)) return [];
+
+    return value
+      .filter(
+        (entry) =>
+          typeof entry === "object" &&
+          entry !== null &&
+          !Array.isArray(entry)
+      )
+      .map((entry) => this.toRecord(entry));
+  }
+
+  private matchesExam(
+    item: DataRecord,
+    examId: ExamId
+  ): boolean {
+    const itemExam = String(item.examId ?? "")
+      .trim()
+      .toUpperCase();
+
+    if (itemExam === "GENERAL") return true;
+    if (!itemExam) return false;
+
+    return itemExam === String(examId).toUpperCase();
+  }
+
+  private hasModule(
+    item: DataRecord,
+    module: string
+  ): boolean {
+    const normalizedModule = module.toUpperCase();
+    const content = this.getContent(item);
+
+    const classification = this.toRecord(
+      content.classification
+    );
+
+    const primaryModule = String(
+      item.module || classification.module || ""
+    ).toUpperCase();
+
+    if (primaryModule === normalizedModule) {
+      return true;
+    }
+
+    const detectedModules = Array.isArray(item.detectedModules)
+      ? item.detectedModules
+      : Array.isArray(content.detectedModules)
+        ? content.detectedModules
+        : [];
+
+    return detectedModules.some(
+      (value: unknown) =>
+        typeof value === "string" &&
+        value.toUpperCase() === normalizedModule
+    );
+  }
+
+  private addContentMetadata(
+    entry: DataRecord,
+    item: DataRecord,
+    index: number,
+    prefix: string
+  ): DataRecord {
+    const content = this.getContent(item);
+
+    const classification = this.toRecord(
+      content.classification
+    );
+
+    return {
+      ...entry,
+      id: entry.id || `${item.id}_${prefix}_${index}`,
+      examId:
+        entry.examId ||
+        item.examId ||
+        classification.examId,
+      level:
+        entry.level ||
+        classification.level ||
+        item.level ||
+        "UNKNOWN",
+      yokdilField:
+        entry.yokdilField ||
+        classification.yokdilField ||
+        item.yokdilField ||
+        undefined,
+      source:
+        entry.source ||
+        item.source ||
+        undefined,
+      createdAt:
+        entry.createdAt ||
+        item.createdAt ||
+        undefined,
+    };
+  }
+
+  /**
+   * Ã–ÄŸrenci yalnÄ±zca yayÄ±nlanmÄ±ÅŸ ve aktif iÃ§erikleri gÃ¶rÃ¼r.
+   */
+  private async getPublishedItems(): Promise<DataRecord[]> {
+    const contentQuery = query(
+      collection(db, "contentItems"),
+      where("status", "==", "PUBLISHED"),
+      where("isActive", "==", true)
+    );
+
+    const snapshot = await getDocs(contentQuery);
+
+    return snapshot.docs.map((item): DataRecord => ({
+      id: item.id,
+      ...item.data(),
+    }));
+  }
+
+  private toDate(value: any): Date | null {
+    if (!value) return null;
+
+    if (value instanceof Date) {
+      return value;
+    }
+
+    if (typeof value.toDate === "function") {
+      return value.toDate();
+    }
+
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+      ? null
+      : date;
+  }
+
+  private getReviewIntervalDays(
+    consecutiveReviewCount: number
+  ): number {
+    const intervals = [1, 3, 7, 14];
+
+    const index = Math.min(
+      Math.max(consecutiveReviewCount - 1, 0),
+      intervals.length - 1
+    );
+
+    return intervals[index];
+  }
+
+  private isReviewDue(progress: DataRecord): boolean {
+    const nextReviewAt = this.toDate(
+      progress.nextReviewAt
+    );
+
+    if (!nextReviewAt) return true;
+
+    return nextReviewAt.getTime() <= Date.now();
+  }
+
+  private getToday(): string {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  // --------------------------------------------------
+  // VOCABULARY
+  // --------------------------------------------------
+
+  async getVocabulary(
+    examId: ExamId
+  ): Promise<VocabularyWord[]> {
+    try {
+      const publishedItems = await this.getPublishedItems();
+      const allWords: DataRecord[] = [];
+
+      for (const item of publishedItems) {
+        if (
+          !this.matchesExam(item, examId) ||
+          !this.hasModule(item, "VOCABULARY")
+        ) {
+          continue;
+        }
+
+        const content = this.getContent(item);
+        const words = this.getArray(content.vocabulary);
+
+        words.forEach((word, index) => {
+          allWords.push(
+            this.addContentMetadata(
+              word,
+              item,
+              index,
+              "word"
+            )
+          );
+        });
+      }
+
+      const uniqueWords = new Map<string, DataRecord>();
+
+      for (const word of allWords) {
+        const normalizedWord = String(
+          word.word || word.term || ""
+        )
+          .trim()
+          .toLocaleLowerCase("en");
+
+        if (!normalizedWord) continue;
+
+        const normalizedMeaning = String(
+          word.turkishMeaning || word.meaning || ""
+        )
+          .trim()
+          .toLocaleLowerCase("tr");
+
+        const key = `${normalizedWord}::${normalizedMeaning}`;
+
+        if (!uniqueWords.has(key)) {
+          uniqueWords.set(key, word);
+        }
+      }
+
+      return Array.from(
+        uniqueWords.values()
+      ) as unknown as VocabularyWord[];
+    } catch (error) {
+      console.error("Vocabulary loading error:", error);
+
+      throw new Error(
+        "Kelime listesi Firebase Ã¼zerinden yÃ¼klenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // VOCABULARY PROGRESS
+  // --------------------------------------------------
+
+  async getVocabularyProgress(
+    userId: string,
+    examId: ExamId,
+    wordIds: string[]
+  ) {
+    if (!userId) {
+      throw new Error("KullanÄ±cÄ± giriÅŸi gerekli.");
+    }
+
+    try {
+      const snapshot = await getDocs(
+        collection(db, "users", userId, "wordProgress")
+      );
+
+      const validWordIds = new Set(wordIds);
+      const learnedWordIds: string[] = [];
+      const reviewWordIds: string[] = [];
+
+      snapshot.docs.forEach((item) => {
+        if (!validWordIds.has(item.id)) return;
+
+        const data = item.data();
+
+        if (data.examId && data.examId !== examId) {
+          return;
+        }
+
+        const status =
+          data.status ??
+          (data.knewIt === true ? "LEARNED" : "REVIEW");
+
+        if (status === "LEARNED") {
+          learnedWordIds.push(item.id);
+          return;
+        }
+
+        if (
+          status === "REVIEW" &&
+          this.isReviewDue(data)
+        ) {
+          reviewWordIds.push(item.id);
+        }
+      });
+
+      return {
+        totalWords: wordIds.length,
+        learnedCount: learnedWordIds.length,
+        reviewCount: reviewWordIds.length,
+        learnedWordIds,
+        reviewWordIds,
+      };
+    } catch (error) {
+      console.error("Vocabulary progress error:", error);
+
+      throw new Error(
+        "Kelime ilerlemesi Firebase Ã¼zerinden yÃ¼klenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // WORD PROGRESS AND HISTORY
+  // --------------------------------------------------
+
+  async markWordReviewed(
+    userId: string,
+    wordId: string,
+    knewIt: boolean,
+    examId?: ExamId
+  ): Promise<void> {
+    if (!userId || !wordId) {
+      throw new Error(
+        "KullanÄ±cÄ± veya kelime bilgisi eksik."
+      );
+    }
+
+    try {
+      const progressRef = doc(
+        db,
+        "users",
+        userId,
+        "wordProgress",
+        wordId
+      );
+
+      const historyRef = collection(
+        db,
+        "users",
+        userId,
+        "wordProgress",
+        wordId,
+        "history"
+      );
+
+      const previousSnapshot = await getDoc(progressRef);
+
+      const previousData = previousSnapshot.exists()
+        ? previousSnapshot.data()
+        : {};
+
+      const previousReviewCount = Number(
+        previousData.reviewCount ?? 0
+      );
+
+      const previousConsecutiveCount = Number(
+        previousData.consecutiveReviewCount ?? 0
+      );
+
+      const status = knewIt ? "LEARNED" : "REVIEW";
+
+      let nextReviewAt: Timestamp | null = null;
+      let consecutiveReviewCount = 0;
+
+      if (knewIt) {
+        consecutiveReviewCount = 0;
+      } else {
+        consecutiveReviewCount =
+          previousConsecutiveCount + 1;
+
+        const intervalDays = this.getReviewIntervalDays(
+          consecutiveReviewCount
+        );
+
+        const nextDate = new Date();
+        nextDate.setDate(
+          nextDate.getDate() + intervalDays
+        );
+
+        nextReviewAt = Timestamp.fromDate(nextDate);
+      }
+
+      const today = this.getToday();
+
+      await Promise.all([
+        setDoc(
+          progressRef,
+          {
+            wordId,
+            status,
+            knewIt,
+            ...(examId ? { examId } : {}),
+            reviewCount: increment(1),
+            consecutiveReviewCount,
+            lastReviewedAt: serverTimestamp(),
+            lastReviewedDate: today,
+            reviewedAt: serverTimestamp(),
+            nextReviewAt,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ),
+
+        addDoc(historyRef, {
+          wordId,
+          status,
+          knewIt,
+          ...(examId ? { examId } : {}),
+          reviewNumber: previousReviewCount + 1,
+          consecutiveReviewCount,
+          nextReviewAt,
+          reviewedAt: serverTimestamp(),
+          reviewedDate: today,
+        }),
+      ]);
+    } catch (error) {
+      console.error("Word progress saving error:", error);
+
+      throw new Error(
+        "Kelime ilerlemesi ve tekrar geÃ§miÅŸi kaydedilemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // DAILY REVIEW
+  // --------------------------------------------------
+
+  async getDailyReview(
+    userId: string,
+    examId: ExamId
+  ): Promise<DailyReview> {
+    if (!userId) {
+      throw new Error("KullanÄ±cÄ± giriÅŸi gerekli.");
+    }
+
+    try {
+      const [words, progressSnapshot] = await Promise.all([
+        this.getVocabulary(examId),
+        getDocs(
+          collection(db, "users", userId, "wordProgress")
+        ),
+      ]);
+
+      const progressMap = new Map<string, DataRecord>();
+
+      progressSnapshot.docs.forEach((item) => {
+        progressMap.set(item.id, item.data());
+      });
+
+      const today = this.getToday();
+      const wordIds = words.map((word) => word.id);
+
+      const completedWordIds = wordIds.filter((wordId) => {
+        const progress = progressMap.get(wordId);
+
+        if (!progress) return false;
+
+        if (
+          progress.examId &&
+          progress.examId !== examId
+        ) {
+          return false;
+        }
+
+        return progress.lastReviewedDate === today;
+      });
+
+      return {
+        userId,
+        examId,
+        wordIds,
+        completedWordIds,
+        date: today,
+      };
+    } catch (error) {
+      console.error("Daily review loading error:", error);
+
+      throw new Error(
+        "GÃ¼nlÃ¼k tekrar listesi yÃ¼klenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // READING
+  // --------------------------------------------------
+
+  async getReading(
+    examId: ExamId
+  ): Promise<ReadingPassage[]> {
+    try {
+      const items = await this.getPublishedItems();
+      const passages: DataRecord[] = [];
+
+      for (const item of items) {
+        if (
+          !this.matchesExam(item, examId) ||
+          !this.hasModule(item, "READING")
+        ) {
+          continue;
+        }
+
+        const content = this.getContent(item);
+        const readingItems = this.getArray(content.reading);
+
+        readingItems.forEach((reading, index) => {
+          let passageText =
+            reading.content ||
+            reading.passage ||
+            reading.text ||
+            reading.readingText ||
+            reading.body ||
+            "";
+
+          if (
+            !passageText &&
+            Array.isArray(reading.paragraphs)
+          ) {
+            passageText = reading.paragraphs
+              .map((paragraph: unknown) =>
+                typeof paragraph === "string"
+                  ? paragraph
+                  : this.toRecord(paragraph).text || ""
+              )
+              .filter(Boolean)
+              .join("\n\n");
+          }
+
+          if (
+            typeof passageText !== "string" ||
+            !passageText.trim()
+          ) {
+            console.warn(
+              "Reading kaydÄ±nda metin bulunamadÄ±:",
+              item.id,
+              index
+            );
+            return;
+          }
+
+          passages.push(
+            this.addContentMetadata(
+              {
+                ...reading,
+                title:
+                  reading.title ||
+                  item.title ||
+                  content.title ||
+                  "Reading Passage",
+                content: passageText.trim(),
+                questions: Array.isArray(reading.questions)
+                  ? reading.questions
+                  : [],
+              },
+              item,
+              index,
+              "reading"
+            )
+          );
+        });
+      }
+
+      return passages as unknown as ReadingPassage[];
+    } catch (error) {
+      console.error("Reading loading error:", error);
+
+      throw new Error(
+        "Okuma metinleri Firebase Ã¼zerinden yÃ¼klenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // LISTENING
+  // --------------------------------------------------
+
+  async getListening(
+    examId: ExamId
+  ): Promise<ListeningExercise[]> {
+    try {
+      const items = await this.getPublishedItems();
+      const exercises: DataRecord[] = [];
+
+      for (const item of items) {
+        if (
+          !this.matchesExam(item, examId) ||
+          !this.hasModule(item, "LISTENING")
+        ) {
+          continue;
+        }
+
+        const content = this.getContent(item);
+
+        const listeningItems = [
+          ...this.getArray(content.listening),
+          ...this.getArray(content.listeningExercises),
+          ...this.getArray(content.audioExercises),
+        ];
+
+        listeningItems.forEach((exercise, index) => {
+          const audioUrl =
+            exercise.audioUrl ||
+            exercise.audioURL ||
+            exercise.audio ||
+            exercise.audioFileUrl ||
+            "";
+
+          if (
+            typeof audioUrl !== "string" ||
+            !audioUrl.trim()
+          ) {
+            console.warn(
+              "Listening kaydÄ±nda ses URL bulunamadÄ±:",
+              item.id,
+              index
+            );
+            return;
+          }
+
+          const questions = this.getArray(
+            exercise.questions
+          );
+
+          exercises.push(
+            this.addContentMetadata(
+              {
+                ...exercise,
+                title:
+                  exercise.title ||
+                  item.title ||
+                  content.title ||
+                  "Listening Exercise",
+                audioUrl,
+                transcript:
+                  exercise.transcript ||
+                  exercise.audioTranscript ||
+                  "",
+                questions,
+              },
+              item,
+              index,
+              "listening"
+            )
+          );
+        });
+      }
+
+      return exercises as unknown as ListeningExercise[];
+    } catch (error) {
+      console.error("Listening loading error:", error);
+
+      throw new Error(
+        "Listening iÃ§erikleri Firebase Ã¼zerinden yÃ¼klenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // WRITING
+  // --------------------------------------------------
+
+  async getWriting(
+    examId: ExamId
+  ): Promise<WritingTask[]> {
+    try {
+      const items = await this.getPublishedItems();
+      const tasks: DataRecord[] = [];
+      const seen = new Set<string>();
+
+      for (const item of items) {
+        if (
+          !this.matchesExam(item, examId) ||
+          !this.hasModule(item, "WRITING")
+        ) {
+          continue;
+        }
+
+        const content = this.getContent(item);
+
+        const writingItems = [
+          ...this.getArray(content.writing),
+          ...this.getArray(content.writingTasks),
+        ];
+
+        writingItems.forEach((writing, index) => {
+          const task = this.addContentMetadata(
+            writing,
+            item,
+            index,
+            "writing"
+          );
+
+          const identity = String(
+            task.id || task.title || `${item.id}_${index}`
+          );
+
+          if (seen.has(identity)) return;
+
+          seen.add(identity);
+          tasks.push(task);
+        });
+      }
+
+      return tasks as unknown as WritingTask[];
+    } catch (error) {
+      console.error("Writing loading error:", error);
+
+      throw new Error(
+        "Writing iÃ§erikleri Firebase Ã¼zerinden yÃ¼klenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // SAVE WRITING SUBMISSION
+  // --------------------------------------------------
+
+  async saveWritingSubmission(
+    userId: string,
+    submission: WritingSubmissionInput
+  ): Promise<string> {
+    if (!userId) {
+      throw new Error("KullanÄ±cÄ± giriÅŸi gerekli.");
+    }
+
+    if (
+      !submission.taskId ||
+      !submission.answer ||
+      !submission.answer.trim()
+    ) {
+      throw new Error(
+        "Writing gÃ¶revi veya Ã¶ÄŸrenci cevabÄ± eksik."
+      );
+    }
+
+    try {
+      const reference = await addDoc(
+        collection(
+          db,
+          "users",
+          userId,
+          "writingSubmissions"
+        ),
+        {
+          examId: submission.examId,
+          taskId: submission.taskId,
+          taskTitle: submission.taskTitle,
+          answer: submission.answer.trim(),
+          level: submission.level || "",
+          feedback: submission.feedback || "",
+          score:
+            typeof submission.score === "number"
+              ? submission.score
+              : null,
+          status: submission.status,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }
+      );
+
+      return reference.id;
+    } catch (error) {
+      console.error(
+        "Writing submission saving error:",
+        error
+      );
+
+      throw new Error(
+        "Writing cevabÄ± Firebase'e kaydedilemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // GET WRITING SUBMISSIONS
+  // --------------------------------------------------
+
+  async getWritingSubmissions(
+    userId: string,
+    examId: ExamId
+  ): Promise<WritingSubmission[]> {
+    if (!userId) {
+      throw new Error("KullanÄ±cÄ± giriÅŸi gerekli.");
+    }
+
+    try {
+      const snapshot = await getDocs(
+        collection(
+          db,
+          "users",
+          userId,
+          "writingSubmissions"
+        )
+      );
+
+      const submissions: DataRecord[] = snapshot.docs.map(
+        (item): DataRecord => ({
+          id: item.id,
+          ...item.data(),
+        })
+      );
+
+      const filteredSubmissions: DataRecord[] =
+        submissions.filter((item: DataRecord) => {
+          return item.examId === examId;
+        });
+
+      filteredSubmissions.sort(
+        (a: DataRecord, b: DataRecord) => {
+          const dateA =
+            this.toDate(a.createdAt)?.getTime() ?? 0;
+
+          const dateB =
+            this.toDate(b.createdAt)?.getTime() ?? 0;
+
+          return dateB - dateA;
+        }
+      );
+
+      return filteredSubmissions as unknown as WritingSubmission[];
+    } catch (error) {
+      console.error(
+        "Writing submission loading error:",
+        error
+      );
+
+      throw new Error(
+        "Writing geÃ§miÅŸi Firebase Ã¼zerinden yÃ¼klenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // MODULE QUESTIONS
+  // --------------------------------------------------
+
+  async getModuleQuestions(
+    examId: ExamId,
+    module: string
+  ): Promise<PracticeQuestion[]> {
+    try {
+      const normalizedModule = module.toUpperCase();
+      const items = await this.getPublishedItems();
+
+      const questions: DataRecord[] = [];
+      const seen = new Set<string>();
+
+      const addQuestion = (
+        question: DataRecord,
+        item: DataRecord,
+        index: number,
+        prefix: string
+      ) => {
+        const normalized = this.addContentMetadata(
+          question,
+          item,
+          index,
+          prefix
+        );
+
+        const identity = String(
+          normalized.id ||
+          normalized.question ||
+          normalized.questionText ||
+          `${item.id}_${prefix}_${index}`
+        );
+
+        if (seen.has(identity)) return;
+
+        seen.add(identity);
+        questions.push(normalized);
+      };
+
+      for (const item of items) {
+        if (
+          !this.matchesExam(item, examId) ||
+          !this.hasModule(item, normalizedModule)
+        ) {
+          continue;
+        }
+
+        const content = this.getContent(item);
+
+        this.getArray(content.questions).forEach(
+          (question, index) => {
+            addQuestion(
+              question,
+              item,
+              index,
+              `${normalizedModule.toLowerCase()}_question`
+            );
+          }
+        );
+
+        if (normalizedModule === "READING") {
+          this.getArray(content.reading).forEach(
+            (reading, readingIndex) => {
+              this.getArray(reading.questions).forEach(
+                (question, questionIndex) => {
+                  addQuestion(
+                    question,
+                    item,
+                    readingIndex * 100 + questionIndex,
+                    "reading_question"
+                  );
+                }
+              );
+            }
+          );
+        }
+
+        if (normalizedModule === "LISTENING") {
+          const listeningItems = [
+            ...this.getArray(content.listening),
+            ...this.getArray(content.listeningExercises),
+            ...this.getArray(content.audioExercises),
+          ];
+
+          listeningItems.forEach(
+            (exercise, exerciseIndex) => {
+              this.getArray(exercise.questions).forEach(
+                (question, questionIndex) => {
+                  addQuestion(
+                    question,
+                    item,
+                    exerciseIndex * 100 + questionIndex,
+                    "listening_question"
+                  );
+                }
+              );
+            }
+          );
+        }
+      }
+
+      return questions as unknown as PracticeQuestion[];
+    } catch (error) {
+      console.error(
+        "Module questions loading error:",
+        error
+      );
+
+      throw new Error(
+        `${normalizedModuleLabel(module)} sorularÄ± Firebase Ã¼zerinden yÃ¼klenemedi.`
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // PRACTICE QUESTIONS
+  // --------------------------------------------------
+
+  async getQuestions(
+    examId: ExamId
+  ): Promise<PracticeQuestion[]> {
+    return this.getModuleQuestions(examId, "PRACTICE");
+  }
+
+  // --------------------------------------------------
+  // SAVE ACTIVITY SESSION
+  // --------------------------------------------------
+
+  async saveActivitySession(
+    userId: string,
+    session: ActivitySessionInput
+  ): Promise<string> {
+    if (!userId) {
+      throw new Error("KullanÄ±cÄ± giriÅŸi gerekli.");
+    }
+
+    if (!session.module || !session.activityId) {
+      throw new Error(
+        "Etkinlik modÃ¼lÃ¼ veya etkinlik bilgisi eksik."
+      );
+    }
+
+    try {
+      const reference = await addDoc(
+        collection(
+          db,
+          "users",
+          userId,
+          "activitySessions"
+        ),
+        {
+          ...session,
+          module: session.module.toUpperCase(),
+          totalQuestions: Math.max(
+            0,
+            Number(session.totalQuestions) || 0
+          ),
+          correctAnswers: Math.max(
+            0,
+            Number(session.correctAnswers) || 0
+          ),
+          wrongAnswers: Math.max(
+            0,
+            Number(session.wrongAnswers) || 0
+          ),
+          score: Math.max(
+            0,
+            Number(session.score) || 0
+          ),
+          createdAt: serverTimestamp(),
+        }
+      );
+
+      return reference.id;
+    } catch (error) {
+      console.error(
+        "Activity session saving error:",
+        error
+      );
+
+      throw new Error(
+        "Etkinlik sonucu Firebase'e kaydedilemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // ACTIVITY HISTORY
+  // --------------------------------------------------
+
+  async getActivityHistory(
+    userId: string,
+    examId: ExamId,
+    module?: string
+  ): Promise<ActivitySession[]> {
+    if (!userId) {
+      throw new Error("KullanÄ±cÄ± giriÅŸi gerekli.");
+    }
+
+    try {
+      const snapshot = await getDocs(
+        collection(
+          db,
+          "users",
+          userId,
+          "activitySessions"
+        )
+      );
+
+      const sessions: DataRecord[] = snapshot.docs.map(
+        (item): DataRecord => ({
+          id: item.id,
+          ...item.data(),
+        })
+      );
+
+      const filteredSessions = sessions.filter(
+        (item: DataRecord) => {
+          if (item.examId !== examId) {
+            return false;
+          }
+
+          if (
+            module &&
+            String(item.module || "").toUpperCase() !==
+              module.toUpperCase()
+          ) {
+            return false;
+          }
+
+          return true;
+        }
+      );
+
+      filteredSessions.sort(
+        (a: DataRecord, b: DataRecord) => {
+          const dateA =
+            this.toDate(a.createdAt)?.getTime() ?? 0;
+
+          const dateB =
+            this.toDate(b.createdAt)?.getTime() ?? 0;
+
+          return dateB - dateA;
+        }
+      );
+
+      return filteredSessions as unknown as ActivitySession[];
+    } catch (error) {
+      console.error(
+        "Activity history loading error:",
+        error
+      );
+
+      throw new Error(
+        "Etkinlik geÃ§miÅŸi Firebase Ã¼zerinden yÃ¼klenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // PROGRESS
+  // --------------------------------------------------
+
+  async getProgress(
+    userId: string
+  ): Promise<ProgressSummary> {
+    if (!userId) {
+      throw new Error("KullanÄ±cÄ± giriÅŸi gerekli.");
+    }
+
+    try {
+      const [
+        answersSnapshot,
+        wordProgressSnapshot,
+        activitySnapshot,
+      ] = await Promise.all([
+        getDocs(
+          collection(db, "users", userId, "answers")
+        ),
+        getDocs(
+          collection(db, "users", userId, "wordProgress")
+        ),
+        getDocs(
+          collection(db, "users", userId, "activitySessions")
+        ),
+      ]);
+
+      const answers = answersSnapshot.docs.map(
+        (item) => item.data()
+      );
+
+      const wordProgress = wordProgressSnapshot.docs.map(
+        (item) => item.data()
+      );
+
+      const activities = activitySnapshot.docs.map(
+        (item) => item.data()
+      );
+
+      const totalWordsLearned = wordProgress.filter(
+        (item) => {
+          const status =
+            item.status ??
+            (item.knewIt === true ? "LEARNED" : "REVIEW");
+
+          return status === "LEARNED";
+        }
+      ).length;
+
+      const totalWordsReviewed = wordProgress.reduce(
+        (total, item) =>
+          total + Number(item.reviewCount ?? 1),
+        0
+      );
+
+      const studyMinutes = activities.reduce(
+        (total, item) =>
+          total + Math.max(
+            0,
+            Number(item.studyMinutes ?? item.durationMinutes ?? 0)
+          ),
+        0
+      );
+
+      return {
+        totalWordsLearned,
+        totalWordsReviewed,
+        correctAnswers: answers.filter(
+          (item) => item.isCorrect === true
+        ).length,
+        wrongAnswers: answers.filter(
+          (item) => item.isCorrect === false
+        ).length,
+        studyMinutes,
+      };
+    } catch (error) {
+      console.error("Progress loading error:", error);
+
+      throw new Error(
+        "Ã–ÄŸrenme ilerlemesi Firebase Ã¼zerinden yÃ¼klenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // SAVE ANSWER
+  // --------------------------------------------------
+
+  async saveAnswer(
+    userId: string,
+    questionId: string,
+    selectedAnswer: number,
+    isCorrect: boolean,
+    metadata?: AnswerMetadata
+  ): Promise<void> {
+    if (!userId || !questionId) {
+      throw new Error(
+        "KullanÄ±cÄ± veya soru bilgisi eksik."
+      );
+    }
+
+    try {
+      await addDoc(
+        collection(db, "users", userId, "answers"),
+        {
+          questionId,
+          selectedAnswer,
+          isCorrect,
+          ...(metadata ?? {}),
+          createdAt: serverTimestamp(),
+        }
+      );
+    } catch (error) {
+      console.error("Answer saving error:", error);
+
+      throw new Error(
+        "Cevap Firebase'e kaydedilemedi."
+      );
+    }
+  }
+}
+
+function normalizedModuleLabel(module: string): string {
+  return String(module || "ModÃ¼l").toUpperCase();
+}
+
+
+
+==================================================
+FILE: src\services\aiService.ts
+==================================================
+
+import { auth } from "../config/firebase";
+
+const AI_SERVER_URL =
+  "http://192.168.1.104:5001/akademikdiluygulamasi/us-central1";
+
+type AIResponse<T = any> = {
+  success: boolean;
+  message?: string;
+  data?: T;
+};
+
+async function readServerResponse<T = any>(
+  response: Response
+): Promise<AIResponse<T>> {
+  const responseText = await response.text();
+
+  let result: AIResponse<T>;
+
+  try {
+    result = JSON.parse(responseText);
+  } catch {
+    throw new Error(
+      `Sunucu geÃ§erli JSON yanÄ±tÄ± vermedi. HTTP: ${response.status}`
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      result?.message || `Sunucu hatasÄ±. HTTP: ${response.status}`
+    );
+  }
+
+  return result;
+}
+
+async function getStudentAuthHeaders() {
+  const currentUser = auth.currentUser;
+
+  if (!currentUser) {
+    throw new Error(
+      "Bu iÅŸlemi gerÃ§ekleÅŸtirmek iÃ§in Ã¶nce giriÅŸ yapmalÄ±sÄ±n."
+    );
+  }
+
+  const token = await currentUser.getIdToken();
+
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+  };
+}
+
+async function postAuthenticated<T = any>(
+  endpoint: string,
+  params: Record<string, unknown>
+): Promise<T> {
+  const headers = await getStudentAuthHeaders();
+
+  const response = await fetch(`${AI_SERVER_URL}/${endpoint}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(params),
+  });
+
+  const result = await readServerResponse<T>(response);
+
+  if (!result.success || result.data === undefined || result.data === null) {
+    throw new Error(
+      result.message || "Yapay zekÃ¢ iÃ§eriÄŸi oluÅŸturulamadÄ±."
+    );
+  }
+
+  return result.data;
+}
+
+export const aiService = {
+  // Sunucu baÄŸlantÄ± kontrolÃ¼
+  async healthCheck() {
+    try {
+      const response = await fetch(`${AI_SERVER_URL}/healthCheck`);
+      return await readServerResponse(response);
+    } catch (error) {
+      console.error("AI Server Error:", error);
+
+      throw new Error(
+        error instanceof Error
+          ? error.message
+          : "AI sunucusuna baÄŸlanÄ±lamadÄ±."
+      );
+    }
+  },
+
+  // Grammar ve diÄŸer Ã¶ÄŸrenme iÃ§erikleri
+  async generateLearningContent(params: {
+    exam: string;
+    level: string;
+    module: string;
+    topic: string;
+    task: string;
+  }) {
+    try {
+      if (
+        !params.exam?.trim() ||
+        !params.level?.trim() ||
+        !params.module?.trim() ||
+        !params.topic?.trim() ||
+        !params.task?.trim()
+      ) {
+        throw new Error(
+          "SÄ±nav, seviye, modÃ¼l, konu ve gÃ¶rev bilgileri gereklidir."
+        );
+      }
+
+      return await postAuthenticated(
+        "generateLearningContent",
+        params
+      );
+    } catch (error) {
+      console.error("AI Content Generation Error:", error);
+
+      throw new Error(
+        error instanceof Error
+          ? error.message
+          : "Yapay zekÃ¢ iÃ§eriÄŸi oluÅŸturulamadÄ±."
+      );
+    }
+  },
+
+  // Ã–ÄŸrenci istediÄŸinde Reading testi oluÅŸturur.
+  async generateReadingTest(params: {
+    passage: string;
+    level: string;
+    exam?: string;
+    questionCount?: number;
+  }) {
+    try {
+      if (!params.passage?.trim()) {
+        throw new Error(
+          "Test oluÅŸturmak iÃ§in okuma metni gerekli."
+        );
+      }
+
+      if (!params.level?.trim()) {
+        throw new Error("Ã–ÄŸrenci seviyesi gerekli.");
+      }
+
+      return await postAuthenticated(
+        "generateReadingTest",
+        params
+      );
+    } catch (error) {
+      console.error("Reading Test Generation Error:", error);
+
+      throw new Error(
+        error instanceof Error
+          ? error.message
+          : "Reading testi oluÅŸturulamadÄ±."
+      );
+    }
+  },
+
+  // Ã–ÄŸrenci istediÄŸinde Reading metnindeki Ã¶nemli kelimeleri Ã§Ä±karÄ±r.
+  async generateReadingVocabulary(params: {
+    passage: string;
+    level: string;
+  }) {
+    try {
+      if (!params.passage?.trim()) {
+        throw new Error(
+          "Kelime listesi oluÅŸturmak iÃ§in okuma metni gerekli."
+        );
+      }
+
+      if (!params.level?.trim()) {
+        throw new Error("Ã–ÄŸrenci seviyesi gerekli.");
+      }
+
+      return await postAuthenticated(
+        "generateReadingVocabulary",
+        params
+      );
+    } catch (error) {
+      console.error(
+        "Reading Vocabulary Generation Error:",
+        error
+      );
+
+      throw new Error(
+        error instanceof Error
+          ? error.message
+          : "Ã–nemli kelimeler Ã§Ä±karÄ±lamadÄ±."
+      );
+    }
+  },
+};
+
+
+
+==================================================
+FILE: src\services\index.ts
+==================================================
+
+import type { AuthService } from "./interfaces/AuthService";
+import type { LearningService } from "./interfaces/LearningService";
+import type { ModuleService } from "./interfaces/ModuleService";
+
+import { FirebaseAuthService } from "./firebaseAuthService";
+import { FirebaseModuleService } from "./firebaseModuleService";
+import { FirebaseLearningService } from "./firebaseLearningService";
+
+export const authService: AuthService = new FirebaseAuthService();
+
+export const moduleService: ModuleService = new FirebaseModuleService();
+
+export const learningService: LearningService =
+  new FirebaseLearningService();
+// Yeni ortak iÃ§erik kÃ¼tÃ¼phanesi
+export {
+  createContentItem,
+  getContentItem,
+  getContentItems,
+  updateContentItem,
+  approveContentItem,
+  publishContentItem,
+  rejectContentItem,
+  getPublishedContent,
+} from "./contentService";
+
+
+==================================================
+FILE: src\services\interfaces\LearningService.ts
+==================================================
+
+import {
+  ExamId,
+  VocabularyWord,
+  ReadingPassage,
+  WritingTask,
+  PracticeQuestion,
+  ProgressSummary,
+  DailyReview,
+} from "../../types";
+
+// --------------------------------------------------
+// COMMON TYPES
+// --------------------------------------------------
+
+export type LearningModule =
+  | "VOCABULARY"
+  | "READING"
+  | "GRAMMAR"
+  | "LISTENING"
+  | "WRITING"
+  | "PRACTICE"
+  | "PLACEMENT_TEST";
+
+export type ContentSource =
+  | "PUBLISHED"
+  | "AI_GENERATED";
+
+export interface AnswerMetadata {
+  examId: ExamId;
+  module: string;
+  activityId?: string;
+  activityTitle?: string;
+  sourceType?: ContentSource;
+}
+
+export interface VocabularyProgressSummary {
+  totalWords: number;
+  learnedCount: number;
+  reviewCount: number;
+  learnedWordIds: string[];
+  reviewWordIds: string[];
+}
+
+// --------------------------------------------------
+// LISTENING
+// --------------------------------------------------
+
+export interface ListeningExercise {
+  id: string;
+  examId: ExamId;
+  title: string;
+  level: string;
+  audioUrl: string;
+  transcript?: string;
+  questions: PracticeQuestion[];
+}
+
+// --------------------------------------------------
+// WRITING
+// --------------------------------------------------
+
+export type WritingSubmissionStatus =
+  | "SUBMITTED"
+  | "EVALUATED";
+
+export interface WritingSubmissionInput {
+  examId: ExamId;
+  taskId: string;
+  taskTitle: string;
+  answer: string;
+  level?: string;
+  feedback?: string;
+  score?: number;
+  status: WritingSubmissionStatus;
+}
+
+export interface WritingSubmission
+  extends WritingSubmissionInput {
+  id: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+// --------------------------------------------------
+// ACTIVITY / TEST HISTORY
+// --------------------------------------------------
+
+export interface ActivitySessionInput {
+  examId: ExamId;
+  module: string;
+  activityId: string;
+  activityTitle: string;
+  totalQuestions: number;
+  correctAnswers: number;
+  wrongAnswers: number;
+  score: number;
+  sourceType?: ContentSource;
+}
+
+export interface ActivitySession
+  extends ActivitySessionInput {
+  id: string;
+  createdAt?: unknown;
+}
+
+// --------------------------------------------------
+// LEARNING SERVICE
+// --------------------------------------------------
+
+export interface LearningService {
+  // VOCABULARY
+
+  getVocabulary(
+    examId: ExamId
+  ): Promise<VocabularyWord[]>;
+
+  getVocabularyProgress(
+    userId: string,
+    examId: ExamId,
+    wordIds: string[]
+  ): Promise<VocabularyProgressSummary>;
+
+  getDailyReview(
+    userId: string,
+    examId: ExamId
+  ): Promise<DailyReview>;
+
+  markWordReviewed(
+    userId: string,
+    wordId: string,
+    knewIt: boolean,
+    examId?: ExamId
+  ): Promise<void>;
+
+  // READING
+
+  getReading(
+    examId: ExamId
+  ): Promise<ReadingPassage[]>;
+
+  // LISTENING
+
+  getListening(
+    examId: ExamId
+  ): Promise<ListeningExercise[]>;
+
+  // WRITING
+
+  getWriting(
+    examId: ExamId
+  ): Promise<WritingTask[]>;
+
+  saveWritingSubmission(
+    userId: string,
+    submission: WritingSubmissionInput
+  ): Promise<string>;
+
+  getWritingSubmissions(
+    userId: string,
+    examId: ExamId
+  ): Promise<WritingSubmission[]>;
+
+  // QUESTIONS
+
+  getQuestions(
+    examId: ExamId
+  ): Promise<PracticeQuestion[]>;
+
+  getModuleQuestions(
+    examId: ExamId,
+    module: string
+  ): Promise<PracticeQuestion[]>;
+
+  // ANSWERS
+
+  saveAnswer(
+    userId: string,
+    questionId: string,
+    selectedAnswer: number,
+    isCorrect: boolean,
+    metadata?: AnswerMetadata
+  ): Promise<void>;
+
+  // ACTIVITY HISTORY
+
+  saveActivitySession(
+    userId: string,
+    session: ActivitySessionInput
+  ): Promise<string>;
+
+  getActivityHistory(
+    userId: string,
+    examId: ExamId,
+    module?: string
+  ): Promise<ActivitySession[]>;
+
+  // GENERAL PROGRESS
+
+  getProgress(
+    userId: string
+  ): Promise<ProgressSummary>;
+}
+
+
+
+==================================================
+FILE: src\types\index.ts
+==================================================
+
+export type ExamId =
+  | "YDS"
+  | "YOKDIL"
+  | "IELTS"
+  | "TOEFL"
+  | "YKS_DIL"
+  | "GENERAL";
+
+export type Language = "tr" | "en";
+export type YokdilField = "SCIENCE" | "HEALTH" | "SOCIAL";
+export type EnglishSkill = "READING" | "LISTENING" | "SPEAKING" | "WRITING";
+export type SubscriptionPlan = "free" | "premium";
+
+export type LearningModule =
+  | "VOCABULARY"
+  | "READING"
+  | "GRAMMAR"
+  | "LISTENING"
+  | "WRITING"
+  | "PRACTICE"
+  | "PLACEMENT_TEST";
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  selectedExam: ExamId;
+  language: Language;
+  level: string;
+  selectedModules: ExamId[];
+  yokdilFields: YokdilField[];
+  selectedSkills: EnglishSkill[];
+  subscriptionPlan: SubscriptionPlan;
+  unlockedModules: ExamId[];
+}
+
+export interface VocabularyWord {
+  id: string;
+  examId: ExamId;
+  word: string;
+  meaning: string;
+  example: string;
+  exampleMeaning: string;
+  pronunciation?: string;
+  level: string;
+  yokdilField?: YokdilField;
+}
+
+export interface ReadingPassage {
+  id: string;
+  examId: ExamId;
+  title: string;
+  content: string;
+  level: string;
+  questions: PracticeQuestion[];
+  yokdilField?: YokdilField;
+  skill?: EnglishSkill;
+}
+
+export interface ListeningTask {
+  id: string;
+  examId: ExamId;
+  title: string;
+  description?: string;
+  content?: string;
+  audioUrl: string;
+  transcript?: string;
+  level: string;
+  questions: PracticeQuestion[];
+  yokdilField?: YokdilField;
+  skill?: EnglishSkill;
+}
+
+export interface WritingTask {
+  id: string;
+  examId: ExamId;
+  title: string;
+  description: string;
+  level: string;
+  instructions: string[];
+  yokdilField?: YokdilField;
+  skill?: EnglishSkill;
+}
+
+export interface PracticeQuestion {
+  id: string;
+  examId: ExamId;
+  question: string;
+  options: string[];
+  correctAnswer: number;
+  explanation: string;
+  yokdilField?: YokdilField;
+  skill?: EnglishSkill;
+}
+
+export interface DailyReview {
+  userId: string;
+  examId: ExamId;
+  wordIds: string[];
+  completedWordIds: string[];
+  date: string;
+}
+
+export interface ProgressSummary {
+  totalWordsLearned: number;
+  totalWordsReviewed: number;
+  correctAnswers: number;
+  wrongAnswers: number;
+  studyMinutes: number;
+}
+
+export interface ActivityAnswer {
+  questionId: string;
+  selectedAnswer: number;
+  correctAnswer?: number;
+  isCorrect: boolean;
+}
+
+export interface ActivityAttemptInput {
+  module: LearningModule;
+  examId: ExamId;
+  activityId: string;
+  activityTitle?: string;
+  sourceType?: "PUBLISHED" | "AI_GENERATED";
+  answers?: ActivityAnswer[];
+  score?: number;
+  totalQuestions?: number;
+  correctAnswers?: number;
+  wrongAnswers?: number;
+  durationSeconds?: number;
+  completed?: boolean;
+}
+
+export interface ActivityAttempt extends ActivityAttemptInput {
+  id: string;
+  createdAt?: unknown;
+}
+
+export interface WritingSubmissionInput {
+  taskId: string;
+  taskTitle: string;
+  examId: ExamId;
+  answer: string;
+  feedback?: string;
+  score?: number;
+  status?: "SUBMITTED" | "FEEDBACK_RECEIVED";
+}
+
+export interface WritingSubmission extends WritingSubmissionInput {
+  id: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ModuleProgressInput {
+  module: LearningModule;
+  examId: ExamId;
+  activityId: string;
+  completed?: boolean;
+  score?: number;
+  totalQuestions?: number;
+  correctAnswers?: number;
+  lastPosition?: number;
+}
+
+export interface ModuleProgress extends ModuleProgressInput {
+  updatedAt?: unknown;
+  completedAt?: unknown;
+}
+
+export interface PlacementTestResultInput {
+  examId: ExamId;
+  placementLevel: string;
+  score: number;
+  totalQuestions: number;
+  correctAnswers: number;
+  answers?: ActivityAnswer[];
+}
+
+export interface PlacementTestResult extends PlacementTestResultInput {
+  id: string;
+  createdAt?: unknown;
+}
+
+
+
+==================================================
+FILE: functions\src\index.ts
+==================================================
+
+import { onRequest } from "firebase-functions/v2/https";
+import { defineSecret } from "firebase-functions/params";
+import * as logger from "firebase-functions/logger";
+
+import {
+  getApp,
+  getApps,
+  initializeApp,
+} from "firebase-admin/app";
+
+import {
+  getAuth,
+  type DecodedIdToken,
+} from "firebase-admin/auth";
+
+import { GoogleGenAI } from "@google/genai";
+
+// ======================================================
+// FIREBASE ADMIN
+// ======================================================
+
+const adminApp =
+  getApps().length > 0 ? getApp() : initializeApp();
+
+const adminAuth = getAuth(adminApp);
+
+// ======================================================
+// GEMINI
+// ======================================================
+
+const geminiApiKey = defineSecret("GEMINI_API_KEY");
+
+const AI_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+];
+
+// ======================================================
+// YARDIMCI FONKSÄ°YONLAR
+// ======================================================
+
+function isObject(value: unknown): value is Record<string, any> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
+function asArray(value: unknown): any[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function asText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function addWarning(warnings: string[], message: string) {
+  if (!warnings.includes(message)) {
+    warnings.push(message);
+  }
+}
+
+function normalizeVocabulary(items: any[]): any[] {
+  const uniqueItems = new Map<string, any>();
+
+  for (const item of items) {
+    if (!isObject(item)) continue;
+
+    const word =
+      asText(item.word) ||
+      asText(item.term) ||
+      asText(item.expression);
+
+    if (!word) continue;
+
+    const key = word.toLocaleLowerCase("en").trim();
+
+    const turkishMeaning =
+      asText(item.turkishMeaning) ||
+      asText(item.meaningTr) ||
+      asText(item.meaning);
+
+    const englishMeaning =
+      asText(item.englishMeaning) ||
+      asText(item.definition) ||
+      asText(item.englishDefinition);
+
+    const normalized = {
+      ...item,
+      word,
+      meaning: turkishMeaning || null,
+      turkishMeaning: turkishMeaning || null,
+      englishMeaning: englishMeaning || null,
+      synonyms: asArray(item.synonyms).filter(
+        (value) => typeof value === "string"
+      ),
+      collocations: asArray(item.collocations).filter(
+        (value) => typeof value === "string"
+      ),
+      examples: asArray(item.examples).filter(
+        (value) =>
+          typeof value === "string" || isObject(value)
+      ),
+      level: asText(item.level) || null,
+      sourcePage:
+        typeof item.sourcePage === "number"
+          ? item.sourcePage
+          : typeof item.page === "number"
+            ? item.page
+            : null,
+    };
+
+    const existing = uniqueItems.get(key);
+
+    if (!existing) {
+      uniqueItems.set(key, normalized);
+      continue;
+    }
+
+    existing.meaning ||= normalized.meaning;
+    existing.turkishMeaning ||= normalized.turkishMeaning;
+    existing.englishMeaning ||= normalized.englishMeaning;
+    existing.level ||= normalized.level;
+    existing.sourcePage ??= normalized.sourcePage;
+
+    existing.synonyms = Array.from(
+      new Set([...existing.synonyms, ...normalized.synonyms])
+    );
+
+    existing.collocations = Array.from(
+      new Set([...existing.collocations, ...normalized.collocations])
+    );
+
+    const exampleKeys = new Set(
+      existing.examples.map((value: any) => JSON.stringify(value))
+    );
+
+    for (const example of normalized.examples) {
+      const exampleKey = JSON.stringify(example);
+
+      if (!exampleKeys.has(exampleKey)) {
+        existing.examples.push(example);
+        exampleKeys.add(exampleKey);
+      }
+    }
+  }
+
+  return Array.from(uniqueItems.values());
+}
+
+function stableStringify(value: any): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(",")}]`;
+  }
+
+  if (isObject(value)) {
+    const entries = Object.keys(value)
+      .filter(
+        (key) =>
+          key !== "sourcePage" &&
+          key !== "page"
+      )
+      .sort()
+      .map(
+        (key) =>
+          `${JSON.stringify(key)}:${stableStringify(value[key])}`
+      );
+
+    return `{${entries.join(",")}}`;
+  }
+
+  return JSON.stringify(value);
+}
+
+function deduplicateRecords(
+  items: any[],
+  identityFields: string[]
+): any[] {
+  const seen = new Set<string>();
+  const result: any[] = [];
+
+  for (const item of items) {
+    if (!isObject(item)) continue;
+
+    let identity = "";
+
+    for (const field of identityFields) {
+      const value = item[field];
+
+      if (
+        typeof value === "string" &&
+        value.trim().length > 0
+      ) {
+        identity += `|${field}:${value
+          .trim()
+          .toLocaleLowerCase("en")}`;
+      }
+    }
+
+    if (!identity) {
+      identity = stableStringify(item);
+    }
+
+    if (seen.has(identity)) continue;
+
+    seen.add(identity);
+    result.push(item);
+  }
+
+  return result;
+}
+
+function normalizeClassification(classification: any) {
+  const supportedModules = [
+    "VOCABULARY",
+    "GRAMMAR",
+    "READING",
+    "LISTENING",
+    "WRITING",
+    "PRACTICE",
+  ];
+
+  const supportedExams = [
+    "YDS",
+    "YOKDIL",
+    "IELTS",
+    "TOEFL",
+    "YKS_DIL",
+    "GENERAL",
+  ];
+
+  const supportedLevels = [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C1",
+    "C2",
+    "UNKNOWN",
+  ];
+
+  const result = isObject(classification)
+    ? { ...classification }
+    : {};
+
+  const module = asText(result.module).toUpperCase();
+  const examId = asText(result.examId).toUpperCase();
+  const level = asText(result.level).toUpperCase();
+
+  result.module = supportedModules.includes(module)
+    ? module
+    : null;
+
+  result.examId = supportedExams.includes(examId)
+    ? examId
+    : null;
+
+  result.level = supportedLevels.includes(level)
+    ? level
+    : "UNKNOWN";
+
+  if (
+    typeof result.confidence !== "number" ||
+    !Number.isFinite(result.confidence)
+  ) {
+    result.confidence = 0;
+  } else {
+    result.confidence = Math.max(
+      0,
+      Math.min(1, result.confidence)
+    );
+  }
+
+  if (result.examId !== "YOKDIL") {
+    result.yokdilField = null;
+  } else {
+    const field = asText(result.yokdilField).toUpperCase();
+
+    result.yokdilField = [
+      "HEALTH",
+      "SCIENCE",
+      "SOCIAL",
+    ].includes(field)
+      ? field
+      : null;
+  }
+
+  if (
+    !result.module ||
+    !result.examId ||
+    result.level === "UNKNOWN" ||
+    result.needsAdminConfirmation === true
+  ) {
+    result.needsAdminConfirmation = true;
+  } else {
+    result.needsAdminConfirmation = false;
+  }
+
+  result.reason = asText(result.reason);
+
+  return result;
+}
+
+// ======================================================
+// ORTAK GEMINI JSON ÃœRETÄ°MÄ°
+// ======================================================
+
+async function generateGeminiJson(
+  prompt: string,
+  temperature: number = 0.5
+): Promise<any> {
+  const apiKey = geminiApiKey.value();
+
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY bulunamadÄ±.");
+  }
+
+  const ai = new GoogleGenAI({ apiKey });
+
+  let lastError: unknown;
+
+  for (const model of AI_MODELS) {
+    try {
+      const result = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          temperature,
+          maxOutputTokens: 8192,
+        },
+      });
+
+      if (!result.text) {
+        throw new Error("Gemini boÅŸ yanÄ±t dÃ¶ndÃ¼rdÃ¼.");
+      }
+
+      return JSON.parse(result.text);
+    } catch (error) {
+      lastError = error;
+
+      const message =
+        error instanceof Error ? error.message : String(error);
+
+      logger.error(`${model} Ã¼retim hatasÄ±:`, error);
+
+      const unavailable =
+        message.includes("503") ||
+        message.includes("UNAVAILABLE") ||
+        message.toLowerCase().includes("high demand");
+
+      if (!unavailable) {
+        throw error;
+      }
+
+      logger.warn(`${model} yoÄŸun. Yedek model denenecek.`);
+    }
+  }
+
+  throw lastError ?? new Error("Gemini yanÄ±t veremedi.");
+}
+
+// ======================================================
+// Ã–ÄRENCÄ° OTURUM KONTROLÃœ
+// ======================================================
+
+async function verifyStudentRequest(
+  request: any
+): Promise<DecodedIdToken> {
+  const authorization = request.get("Authorization");
+
+  if (!authorization?.startsWith("Bearer ")) {
+    throw new Error("UNAUTHENTICATED");
+  }
+
+  const token = authorization.substring(7);
+
+  return adminAuth.verifyIdToken(token, true);
+}
+
+// ======================================================
+// 1. PDF ANALÄ°ZÄ°
+// YalnÄ±zca admin kullanÄ±cÄ±larÄ± Ã§alÄ±ÅŸtÄ±rabilir.
+// ======================================================
+
+export const analyzeLearningPdf = onRequest(
+  {
+    secrets: [geminiApiKey],
+    cors: true,
+    timeoutSeconds: 300,
+    memory: "1GiB",
+  },
+  async (request, response) => {
+    if (request.method !== "POST") {
+      response.status(405).json({
+        success: false,
+        message: "YalnÄ±zca POST istekleri kabul edilir.",
+      });
+      return;
+    }
+
+    const authorization = request.get("Authorization");
+
+    if (!authorization?.startsWith("Bearer ")) {
+      response.status(401).json({
+        success: false,
+        message: "GiriÅŸ yapmanÄ±z gerekiyor.",
+      });
+      return;
+    }
+
+    let decodedToken: DecodedIdToken;
+
+    try {
+      decodedToken = await adminAuth.verifyIdToken(
+        authorization.substring(7),
+        true
+      );
+    } catch (authError) {
+      logger.warn("PDF analizinde token doÄŸrulanamadÄ±.", authError);
+
+      response.status(401).json({
+        success: false,
+        message: "Oturum geÃ§ersiz veya sÃ¼resi dolmuÅŸ.",
+      });
+      return;
+    }
+
+    if (decodedToken.admin !== true) {
+      response.status(403).json({
+        success: false,
+        message: "Bu iÅŸlem iÃ§in yÃ¶netici yetkisi gerekiyor.",
+      });
+      return;
+    }
+
+    try {
+      const { pdfBase64, fileName } = request.body ?? {};
+
+      if (
+        !pdfBase64 ||
+        typeof pdfBase64 !== "string"
+      ) {
+        response.status(400).json({
+          success: false,
+          message: "PDF dosyasÄ± gÃ¶nderilmedi.",
+        });
+        return;
+      }
+
+      if (pdfBase64.length > 10 * 1024 * 1024) {
+        response.status(413).json({
+          success: false,
+          message: "PDF yÃ¼kleme sÄ±nÄ±rÄ± aÅŸÄ±ldÄ±. DosyayÄ± kÃ¼Ã§Ã¼ltÃ¼p tekrar deneyin.",
+        });
+        return;
+      }
+
+      const cleanBase64 = pdfBase64
+        .replace(/^data:application\/pdf;base64,/, "")
+        .replace(/\s/g, "");
+
+      if (!cleanBase64) {
+        response.status(400).json({
+          success: false,
+          message: "PDF iÃ§eriÄŸi boÅŸ.",
+        });
+        return;
+      }
+
+      const apiKey = geminiApiKey.value();
+
+      if (!apiKey) {
+        throw new Error("GEMINI_API_KEY bulunamadÄ±.");
+      }
+
+      const safeFileName =
+        typeof fileName === "string" && fileName.trim()
+          ? fileName.trim()
+          : "uploaded-document.pdf";
+
+      logger.info("Akademik PDF analizi baÅŸladÄ±.", {
+        fileName: safeFileName,
+        adminUid: decodedToken.uid,
+      });
+
+      const ai = new GoogleGenAI({ apiKey });
+
+      const prompt = `
+Sen AkademikDilUygulamasi platformunun PDF iÃ§erik analiz uzmanÄ±sÄ±n.
+
+GÃ–REVÄ°N:
+YalnÄ±zca PDF'de gerÃ§ekten bulunan kaynak eÄŸitim iÃ§eriklerini Ã§Ä±karmaktÄ±r.
+Yeni eÄŸitim iÃ§eriÄŸi yazma.
+Kaynakta olmayan kelime, metin, soru, cevap, Ã§eviri veya Ã¶rnek Ã¼retme.
+
+DOSYA:
+${safeFileName}
+
+BELGE TÃœRÃœ:
+AÅŸaÄŸÄ±daki deÄŸerlerden yalnÄ±zca birini seÃ§:
+VOCABULARY_LIST
+READING_BOOK
+QUESTION_BANK
+GRAMMAR_BOOK
+LISTENING_MATERIAL
+WRITING_MATERIAL
+TRANSLATION_MATERIAL
+MIXED_MATERIAL
+OTHER
+
+Belgenin baÅŸlÄ±ÄŸÄ±nÄ±, iÃ§indekiler bÃ¶lÃ¼mÃ¼nÃ¼, sayfa dÃ¼zenini ve gerÃ§ek iÃ§eriÄŸini incele.
+
+Bir belgede "Reading Collection" veya "reading passages" ifadesinin geÃ§mesi,
+tek baÅŸÄ±na Reading metni bulunduÄŸu anlamÄ±na gelmez.
+
+SINIFLANDIRMA:
+
+SÄ±navlar:
+YDS, YOKDIL, IELTS, TOEFL, YKS_DIL, GENERAL.
+
+ModÃ¼ller:
+VOCABULARY, GRAMMAR, READING, LISTENING, WRITING, PRACTICE.
+
+CEFR:
+A1, A2, B1, B2, C1, C2, UNKNOWN.
+
+Kurallar:
+1. Kaynakta aÃ§Ä±k kanÄ±t yoksa examId null olsun.
+2. Genel Ä°ngilizceyi otomatik olarak YDS veya YÃ–KDÄ°L sayma.
+3. YÃ–KDÄ°L alanÄ±nÄ± yalnÄ±zca kanÄ±t varsa belirle.
+4. Seviye belirsizse UNKNOWN kullan.
+5. detectedModules yalnÄ±zca gerÃ§ekten bulunan iÃ§erikleri iÃ§ersin.
+6. BaÅŸka bir kaynaÄŸa atÄ±f yapÄ±lmasÄ± Reading kanÄ±tÄ± deÄŸildir.
+7. Emin deÄŸilsen needsAdminConfirmation true olsun.
+8. confidence 0 ile 1 arasÄ±nda sayÄ± olsun.
+9. SÄ±nÄ±flandÄ±rma Ã¶neridir; son karar yÃ¶neticiye aittir.
+
+VOCABULARY:
+
+PDF'deki kelimeleri ve ifadeleri ayrÄ± kayÄ±tlar olarak Ã§Ä±kar.
+
+Alanlar:
+word, meaning, turkishMeaning, englishMeaning,
+synonyms, collocations, examples, level, sourcePage.
+
+TÃ¼rkÃ§e anlam ile Ä°ngilizce aÃ§Ä±klamayÄ± karÄ±ÅŸtÄ±rma.
+TÃ¼rkÃ§e karÅŸÄ±lÄ±k yoksa meaning ve turkishMeaning null olsun.
+Ä°ngilizce aÃ§Ä±klama yoksa englishMeaning null olsun.
+Kaynakta olmayan synonyms, collocations ve examples Ã¼retme.
+AynÄ± kelimeyi tekrar tekrar ekleme.
+Kelimeleri atlama.
+Her kelimenin sayfa numarasÄ±nÄ± mÃ¼mkÃ¼nse belirt.
+
+READING:
+
+YalnÄ±zca PDF'de gerÃ§ekten bulunan tam okuma metinlerini Ã§Ä±kar.
+Her metni ayrÄ± kayÄ±t yap.
+BaÅŸlÄ±k, tam metin, sourcePage ve varsa kaynakta bulunan sorularÄ± koru.
+Metni Ã¶zetleme veya yeniden yazma.
+Bir Reading metni yerine baÅŸka kaynaÄŸa atÄ±f koyma.
+PDF'de Reading yoksa reading boÅŸ dizi olsun.
+
+SORU BANKASI:
+
+YalnÄ±zca PDF'de gerÃ§ekten bulunan sorularÄ± Ã§Ä±kar.
+
+Alanlar:
+question, questionType, options, correctAnswer, explanation, sourcePage.
+
+Soru tÃ¼rleri:
+CLOZE_TEST, SENTENCE_COMPLETION, TRANSLATION, PARAGRAPH,
+READING_COMPREHENSION, LISTENING, GRAMMAR, VOCABULARY, OTHER.
+
+Cevap anahtarÄ± yoksa correctAnswer null olsun.
+CevabÄ± tahmin etme.
+Kaynakta olmayan aÃ§Ä±klama veya seÃ§enek Ã¼retme.
+
+Ã‡EVÄ°RÄ°:
+
+YalnÄ±zca PDF'de bulunan Ã§eviri gÃ¶revlerini Ã§Ä±kar.
+Alanlar:
+sourceText, targetTranslation, direction, sourcePage.
+
+direction yalnÄ±zca EN_TR veya TR_EN olsun.
+Kaynakta Ã¶zgÃ¼n Ã§eviri cevabÄ± yoksa targetTranslation null olsun.
+Kendin Ã§eviri yapÄ±p kaynak cevabÄ± gibi gÃ¶sterme.
+
+WRITING:
+
+YalnÄ±zca PDF'de gerÃ§ekten bulunan yazma gÃ¶revlerini Ã§Ä±kar.
+Alanlar:
+prompt, taskType, minWords, maxWords, wordLimit, sourcePage.
+Kelime sÄ±nÄ±rÄ± yoksa null olsun.
+
+LISTENING VE GRAMMAR:
+
+YalnÄ±zca kaynakta bulunan transcript, dinleme sorusu,
+dilbilgisi konusu, aÃ§Ä±klama ve alÄ±ÅŸtÄ±rmalarÄ± Ã§Ä±kar.
+Bulunmayan iÃ§erik oluÅŸturma.
+
+YÃ–NETÄ°CÄ° PANELÄ° VE Ã–ÄRENCÄ° AYRIMI:
+
+Bu iÅŸlem yalnÄ±zca kaynak PDF iÃ§eriÄŸini Ã§Ä±karÄ±r.
+Ã–ÄŸrenci adÄ±na Reading testi oluÅŸturma.
+Ã–ÄŸrenci iÃ§in otomatik Ã¶nemli kelime listesi oluÅŸturma.
+Kaynakta olmayan Reading sorularÄ± Ã¼retme.
+Ã–ÄŸrencinin isteÄŸine baÄŸlÄ± AI etkinliklerini burada oluÅŸturma.
+Bu iÅŸlem Ã¶ÄŸrenciye ait etkinlikleri yÃ¶netici paneline kaydetmez.
+
+Ã–ÄŸrenci Reading testi ve Ã¶nemli kelime Ã¼retimi,
+yalnÄ±zca Expo Go uygulamasÄ±nda Ã¶ÄŸrencinin ilgili butona basmasÄ±yla
+ayrÄ± bir AI iÅŸlemi olarak yapÄ±lacaktÄ±r.
+
+SAYFA VE TAMLIK:
+
+- PDF'nin tÃ¼m sayfalarÄ±nÄ± incelemeye Ã§alÄ±ÅŸ.
+- Her kaydÄ± mÃ¼mkÃ¼nse sourcePage ile iliÅŸkilendir.
+- Okunamayan veya Ã§Ä±karÄ±lamayan bÃ¶lÃ¼mleri warnings iÃ§inde belirt.
+- Tekrarlanan kayÄ±tlarÄ± Ã¶nle.
+- extraction.completed yalnÄ±zca Ã§Ä±karÄ±mÄ±n tamamlandÄ±ÄŸÄ±ndan eminsen true olsun.
+- Emin deÄŸilsen isPartial true olsun.
+- Belge iÃ§inde bulunmayan modÃ¼ller hata deÄŸildir.
+- KullanÄ±lmayan iÃ§erik listelerini boÅŸ dizi dÃ¶ndÃ¼r.
+- Ä°Ã§erik tÃ¼rlerinin yokluÄŸu iÃ§in uyarÄ± oluÅŸturma.
+
+YANIT YALNIZCA GEÃ‡ERLÄ° JSON OLSUN.
+Markdown veya kod bloÄŸu kullanma.
+
+JSON ÅEMASI:
+
+{
+  "title": "",
+  "summary": "",
+  "documentType": "OTHER",
+  "classification": {
+    "examId": null,
+    "module": null,
+    "level": "UNKNOWN",
+    "yokdilField": null,
+    "confidence": 0,
+    "needsAdminConfirmation": true,
+    "reason": ""
+  },
+  "detectedModules": [],
+  "vocabulary": [],
+  "reading": [],
+  "listening": [],
+  "writing": [],
+  "writingTasks": [],
+  "translationTasks": [],
+  "questions": [],
+  "grammarTopics": [],
+  "extraction": {
+    "completed": false,
+    "isPartial": true,
+    "notes": ""
+  },
+  "warnings": []
+}
+
+JSON kurallarÄ±:
+- KullanÄ±lmayan listeler boÅŸ dizi olsun.
+- Bulunmayan metinler null veya boÅŸ dizi olsun.
+- SayÄ±sal alanlara metin yazma.
+- JSON dÄ±ÅŸÄ±nda aÃ§Ä±klama yazma.
+`;
+
+      const pdfPart = {
+        inlineData: {
+          mimeType: "application/pdf",
+          data: cleanBase64,
+        },
+      };
+
+      let result: any = null;
+      let selectedModel = "";
+
+      for (const model of AI_MODELS) {
+        try {
+          logger.info(`PDF analiz modeli deneniyor: ${model}`);
+
+          result = await ai.models.generateContent({
+            model,
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  { text: prompt },
+                  pdfPart,
+                ],
+              },
+            ],
+            config: {
+              responseMimeType: "application/json",
+              temperature: 0.1,
+              maxOutputTokens: 8192,
+            },
+          });
+
+          selectedModel = model;
+          break;
+        } catch (modelError) {
+          const message =
+            modelError instanceof Error
+              ? modelError.message
+              : String(modelError);
+
+          logger.error(`${model} PDF analiz hatasÄ±:`, modelError);
+
+          const unavailable =
+            message.includes("503") ||
+            message.includes("UNAVAILABLE") ||
+            message.toLowerCase().includes("high demand");
+
+          if (!unavailable) {
+            throw modelError;
+          }
+
+          logger.warn(`${model} yoÄŸun. Yedek modele geÃ§iliyor.`);
+        }
+      }
+
+      if (!result) {
+        throw new Error(
+          "Gemini modellerinin ikisi de PDF analizine yanÄ±t veremiyor."
+        );
+      }
+
+      const content = result.text;
+
+      if (!content) {
+        throw new Error(
+          "Gemini PDF analizi iÃ§in boÅŸ yanÄ±t dÃ¶ndÃ¼rdÃ¼."
+        );
+      }
+
+      let data: any;
+
+      try {
+        data = JSON.parse(content);
+      } catch {
+        throw new Error(
+          "PDF analiz sonucu geÃ§erli JSON formatÄ±nda deÄŸil."
+        );
+      }
+
+      if (!isObject(data)) {
+        throw new Error(
+          "PDF analiz sonucu beklenen JSON nesnesi deÄŸil."
+        );
+      }
+
+      const arrayFields = [
+        "detectedModules",
+        "vocabulary",
+        "reading",
+        "listening",
+        "writing",
+        "writingTasks",
+        "translationTasks",
+        "questions",
+        "grammarTopics",
+        "warnings",
+      ];
+
+      for (const field of arrayFields) {
+        if (!Array.isArray(data[field])) {
+          data[field] = [];
+        }
+      }
+
+      data.title = asText(data.title) || safeFileName;
+      data.summary = asText(data.summary);
+
+      const supportedDocumentTypes = [
+        "VOCABULARY_LIST",
+        "READING_BOOK",
+        "QUESTION_BANK",
+        "GRAMMAR_BOOK",
+        "LISTENING_MATERIAL",
+        "WRITING_MATERIAL",
+        "TRANSLATION_MATERIAL",
+        "MIXED_MATERIAL",
+        "OTHER",
+      ];
+
+      const documentType = asText(data.documentType).toUpperCase();
+
+      data.documentType = supportedDocumentTypes.includes(documentType)
+        ? documentType
+        : "OTHER";
+
+      data.warnings = data.warnings.filter(
+        (item: unknown) => typeof item === "string"
+      );
+
+      if (!isObject(data.extraction)) {
+        data.extraction = {
+          completed: false,
+          isPartial: true,
+          notes: "Ã‡Ä±karÄ±m kapsamÄ± AI tarafÄ±ndan belirtilmedi.",
+        };
+      }
+
+      const modelSaysCompleted =
+        data.extraction.completed === true;
+
+      const modelSaysPartial =
+        data.extraction.isPartial === true;
+
+      data.extraction.isPartial =
+        modelSaysPartial || !modelSaysCompleted;
+
+      data.extraction.completed =
+        modelSaysCompleted && !data.extraction.isPartial;
+
+      data.extraction.notes =
+        asText(data.extraction.notes);
+
+      data.vocabulary = normalizeVocabulary(data.vocabulary);
+
+      data.reading = deduplicateRecords(
+        data.reading,
+        ["title", "text", "content", "passage"]
+      );
+
+      data.listening = deduplicateRecords(
+        data.listening,
+        ["title", "transcript", "text", "content"]
+      );
+
+      data.writing = deduplicateRecords(
+        data.writing,
+        ["prompt", "title", "taskType"]
+      );
+
+      data.writingTasks = deduplicateRecords(
+        data.writingTasks,
+        ["prompt", "title", "taskType"]
+      );
+
+      data.translationTasks = deduplicateRecords(
+        data.translationTasks,
+        ["sourceText", "direction"]
+      );
+
+      data.questions = deduplicateRecords(
+        data.questions,
+        ["question", "questionText", "prompt", "text"]
+      );
+
+      data.grammarTopics = deduplicateRecords(
+        data.grammarTopics,
+        ["topic", "title", "name", "content"]
+      );
+
+      const detectedModules = new Set<string>();
+
+      if (data.vocabulary.length > 0) {
+        detectedModules.add("VOCABULARY");
+      }
+
+      if (data.reading.length > 0) {
+        detectedModules.add("READING");
+      }
+
+      if (data.listening.length > 0) {
+        detectedModules.add("LISTENING");
+      }
+
+      if (
+        data.writing.length > 0 ||
+        data.writingTasks.length > 0
+      ) {
+        detectedModules.add("WRITING");
+      }
+
+      if (
+        data.translationTasks.length > 0 ||
+        data.questions.length > 0
+      ) {
+        detectedModules.add("PRACTICE");
+      }
+
+      if (data.grammarTopics.length > 0) {
+        detectedModules.add("GRAMMAR");
+      }
+
+      data.detectedModules = Array.from(detectedModules);
+
+      const modulePriority = [
+        "VOCABULARY",
+        "READING",
+        "GRAMMAR",
+        "LISTENING",
+        "WRITING",
+        "PRACTICE",
+      ];
+
+      const classification = normalizeClassification(
+        data.classification
+      );
+
+      const detectedPrimaryModule = modulePriority.find(
+        (module) => detectedModules.has(module)
+      );
+
+      if (
+        !classification.module ||
+        !detectedModules.has(classification.module)
+      ) {
+        classification.module =
+          detectedPrimaryModule ?? null;
+
+        classification.needsAdminConfirmation = true;
+      }
+
+      if (!classification.examId) {
+        classification.needsAdminConfirmation = true;
+
+        addWarning(
+          data.warnings,
+          "PDF'de kesin bir sÄ±nav tÃ¼rÃ¼ belirlenemedi. YÃ¶netici sÄ±nav tÃ¼rÃ¼nÃ¼ seÃ§melidir."
+        );
+      }
+
+      if (
+        data.extraction.isPartial ||
+        !data.extraction.completed
+      ) {
+        addWarning(
+          data.warnings,
+          "PDF iÃ§eriÄŸinin tamamÄ±nÄ±n Ã§Ä±karÄ±ldÄ±ÄŸÄ± doÄŸrulanamadÄ±. Kaynak belgeyle karÅŸÄ±laÅŸtÄ±rarak kontrol edin."
+        );
+      }
+
+      if (classification.needsAdminConfirmation) {
+        addWarning(
+          data.warnings,
+          "SÄ±nav, modÃ¼l veya seviye sÄ±nÄ±flandÄ±rmasÄ± yÃ¶netici tarafÄ±ndan kontrol edilmelidir."
+        );
+      }
+
+      logger.info("PDF analizi tamamlandÄ±.", {
+        selectedModel,
+        documentType: data.documentType,
+        examId: classification.examId,
+        module: classification.module,
+        detectedModules: data.detectedModules,
+        vocabularyCount: data.vocabulary.length,
+        readingCount: data.reading.length,
+        questionCount: data.questions.length,
+        translationCount: data.translationTasks.length,
+        writingCount:
+          data.writing.length + data.writingTasks.length,
+        warningCount: data.warnings.length,
+        extractionCompleted: data.extraction.completed,
+        extractionIsPartial: data.extraction.isPartial,
+      });
+
+      response.status(200).json({
+        success: true,
+        fileName: safeFileName,
+        selectedModel,
+        data: {
+          ...data,
+          classification,
+        },
+      });
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : String(error);
+
+      logger.error("PDF analiz hatasÄ±:", error);
+
+      let userMessage =
+        "PDF analiz edilirken bir hata meydana geldi.";
+
+      if (
+        errorMessage.includes("API_KEY") ||
+        errorMessage.includes("API key") ||
+        errorMessage.includes("401")
+      ) {
+        userMessage =
+          "Gemini API anahtarÄ± geÃ§ersiz veya bulunamadÄ±.";
+      } else if (
+        errorMessage.includes("429") ||
+        errorMessage.toLowerCase().includes("quota") ||
+        errorMessage.includes("RESOURCE_EXHAUSTED")
+      ) {
+        userMessage = "Gemini kullanÄ±m kotasÄ± dolmuÅŸ.";
+      } else if (
+        errorMessage.includes("503") ||
+        errorMessage.includes("UNAVAILABLE") ||
+        errorMessage.toLowerCase().includes("high demand")
+      ) {
+        userMessage =
+          "Gemini modelleri ÅŸu anda yoÄŸun. Daha sonra tekrar deneyin.";
+      }
+
+      response.status(500).json({
+        success: false,
+        message: userMessage,
+      });
+    }
+  }
+);
+
+// ======================================================
+// 2. HEALTH CHECK
+// ======================================================
+
+export const healthCheck = onRequest(
+  {
+    cors: true,
+  },
+  async (_request, response) => {
+    response.status(200).json({
+      success: true,
+      message: "AkademikDilUygulamasi AI sunucusu hazÄ±r.",
+      timestamp: new Date().toISOString(),
+    });
+  }
+);
+
+// ======================================================
+// 3. GRAMMAR / Ã–ÄRENME Ä°Ã‡ERÄ°ÄÄ°
+// Firebase oturumu zorunludur.
+// ======================================================
+
+export const generateLearningContent = onRequest(
+  {
+    secrets: [geminiApiKey],
+    cors: true,
+    timeoutSeconds: 180,
+    memory: "512MiB",
+  },
+  async (request, response) => {
+    if (request.method !== "POST") {
+      response.status(405).json({
+        success: false,
+        message: "YalnÄ±zca POST istekleri kabul edilir.",
+      });
+      return;
+    }
+
+    try {
+      // GRAMMAR Ä°Ã‡Ä°N EKLENEN KÄ°MLÄ°K DOÄRULAMA
+      await verifyStudentRequest(request);
+
+      const {
+        exam,
+        level,
+        module,
+        topic,
+        task,
+      } = request.body ?? {};
+
+      if (
+        typeof exam !== "string" ||
+        typeof level !== "string" ||
+        typeof module !== "string" ||
+        typeof topic !== "string" ||
+        typeof task !== "string" ||
+        !exam.trim() ||
+        !level.trim() ||
+        !module.trim() ||
+        !topic.trim() ||
+        !task.trim()
+      ) {
+        response.status(400).json({
+          success: false,
+          message: "SÄ±nav, seviye, modÃ¼l, konu ve gÃ¶rev alanlarÄ± zorunludur.",
+        });
+        return;
+      }
+
+      const prompt = `
+Sen AkademikDilUygulamasi uygulamasÄ±nÄ±n Ä°ngilizce eÄŸitim uzmanÄ±sÄ±n.
+
+Ã–ÄŸrenci bilgileri:
+SÄ±nav: ${exam}
+Seviye: ${level}
+ModÃ¼l: ${module}
+Konu: ${topic}
+GÃ¶rev: ${task}
+
+Ä°STENENLER:
+
+- Konuyu TÃ¼rkÃ§e, doÄŸru ve anlaÅŸÄ±lÄ±r aÃ§Ä±kla.
+- Ä°ngilizce Ã¶rnekler ve TÃ¼rkÃ§e Ã§evirilerini ver.
+- Ã–ÄŸrencinin seviyesine uygun sÄ±nav tarzÄ± sorular hazÄ±rla.
+- Ã‡oktan seÃ§meli sorularda doÄŸru cevap ve TÃ¼rkÃ§e aÃ§Ä±klama ver.
+- YDS/YÃ–KDÄ°L iÃ§in akademik dil ve sÄ±nav tarzÄ±nÄ± dikkate al.
+- IELTS/TOEFL iÃ§in ilgili sÄ±navÄ±n Ã¶zelliklerini dikkate al.
+- Genel Ä°ngilizce iÃ§in doÄŸal gÃ¼nlÃ¼k kullanÄ±ma Ã¶ncelik ver.
+- Ä°stenen gÃ¶rev dÄ±ÅŸÄ±na Ã§Ä±kma.
+- Dilbilgisi kurallarÄ±nda doÄŸruluÄŸa Ã¶ncelik ver.
+
+YalnÄ±zca geÃ§erli JSON dÃ¶ndÃ¼r:
+
+{
+  "title": "",
+  "explanation": "",
+  "examples": [
+    {
+      "english": "",
+      "turkish": ""
+    }
+  ],
+  "questions": [
+    {
+      "question": "",
+      "options": [
+        "A) ",
+        "B) ",
+        "C) ",
+        "D) "
+      ],
+      "correctAnswer": "A",
+      "explanation": ""
+    }
+  ],
+  "studyAdvice": []
+}
+
+JSON dÄ±ÅŸÄ±nda aÃ§Ä±klama yazma.
+`;
+
+      const data = await generateGeminiJson(prompt, 0.5);
+
+      if (!isObject(data)) {
+        throw new Error("Gemini geÃ§ersiz Ã¶ÄŸrenme iÃ§eriÄŸi dÃ¶ndÃ¼rdÃ¼.");
+      }
+
+      response.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (error) {
+      logger.error("Learning content generation error:", error);
+
+      const message =
+        error instanceof Error ? error.message : "";
+
+      if (message === "UNAUTHENTICATED") {
+        response.status(401).json({
+          success: false,
+          message: "Ä°Ã§erik oluÅŸturmak iÃ§in giriÅŸ yapmalÄ±sÄ±nÄ±z.",
+        });
+        return;
+      }
+
+      response.status(500).json({
+        success: false,
+        message: "Ã–ÄŸrenme iÃ§eriÄŸi oluÅŸturulamadÄ±. LÃ¼tfen tekrar deneyin.",
+      });
+    }
+  }
+);
+
+// ======================================================
+// 4. READING TESTÄ°
+// YalnÄ±zca Ã¶ÄŸrencinin aÃ§Ä±k isteÄŸiyle Ã§alÄ±ÅŸÄ±r.
+// Firestore'a kaydetmez.
+// ======================================================
+
+export const generateReadingTest = onRequest(
+  {
+    secrets: [geminiApiKey],
+    cors: true,
+    timeoutSeconds: 180,
+    memory: "512MiB",
+  },
+  async (request, response) => {
+    if (request.method !== "POST") {
+      response.status(405).json({
+        success: false,
+        message: "YalnÄ±zca POST istekleri kabul edilir.",
+      });
+      return;
+    }
+
+    try {
+      await verifyStudentRequest(request);
+
+      const {
+        passage,
+        level,
+        exam,
+        questionCount,
+      } = request.body ?? {};
+
+      if (
+        typeof passage !== "string" ||
+        !passage.trim() ||
+        typeof level !== "string" ||
+        !level.trim()
+      ) {
+        response.status(400).json({
+          success: false,
+          message: "Reading metni ve Ã¶ÄŸrenci seviyesi gereklidir.",
+        });
+        return;
+      }
+
+      if (passage.length > 30000) {
+        response.status(413).json({
+          success: false,
+          message: "Reading metni Ã§ok uzun.",
+        });
+        return;
+      }
+
+      const count =
+        Number.isInteger(questionCount) &&
+        questionCount >= 1 &&
+        questionCount <= 15
+          ? questionCount
+          : 5;
+
+      const prompt = `
+Sen akademik Ä°ngilizce Reading sÄ±navÄ± hazÄ±rlama uzmanÄ±sÄ±n.
+
+Ã–ÄŸrenci uygulamada aÃ§Ä±kÃ§a test oluÅŸturma isteÄŸinde bulundu.
+
+Seviye: ${level}
+SÄ±nav: ${asText(exam) || "GENERAL"}
+Soru sayÄ±sÄ±: ${count}
+
+KAYNAK METÄ°N:
+
+"""
+${passage}
+"""
+
+KESÄ°N KURALLAR:
+
+1. Sorular yalnÄ±zca verilen metne dayanmalÄ±.
+2. Metinde olmayan bilgi hakkÄ±nda soru sorma.
+3. Metindeki anlamÄ± deÄŸiÅŸtirme.
+4. Sorular Ã¶ÄŸrencinin seviyesine uygun olmalÄ±.
+5. Her soru iÃ§in dÃ¶rt seÃ§enek hazÄ±rla.
+6. Her soruda tek doÄŸru cevap olmalÄ±.
+7. correctAnswer yalnÄ±zca A, B, C veya D olmalÄ±.
+8. Her sorunun TÃ¼rkÃ§e aÃ§Ä±klamasÄ±nÄ± yaz.
+9. Metin yetersizse uydurma soru oluÅŸturma.
+10. Bu iÅŸlem yalnÄ±zca Ã¶ÄŸrencinin isteÄŸiyle yapÄ±lÄ±r.
+11. SonuÃ§larÄ± yÃ¶netici paneline kaydetme.
+12. SonuÃ§larÄ± Firestore'a kaydetme.
+
+YalnÄ±zca JSON dÃ¶ndÃ¼r:
+
+{
+  "title": "Reading Test",
+  "questions": [
+    {
+      "question": "",
+      "options": {
+        "A": "",
+        "B": "",
+        "C": "",
+        "D": ""
+      },
+      "correctAnswer": "A",
+      "explanation": ""
+    }
+  ]
+}
+
+JSON dÄ±ÅŸÄ±nda aÃ§Ä±klama yazma.
+`;
+
+      const data = await generateGeminiJson(prompt, 0.3);
+
+      if (!isObject(data) || !Array.isArray(data.questions)) {
+        throw new Error("Reading testi geÃ§erli biÃ§imde oluÅŸturulamadÄ±.");
+      }
+
+      response.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (error) {
+      logger.error("Reading test generation error:", error);
+
+      const message =
+        error instanceof Error ? error.message : "";
+
+      response.status(
+        message === "UNAUTHENTICATED" ? 401 : 500
+      ).json({
+        success: false,
+        message:
+          message === "UNAUTHENTICATED"
+            ? "Reading testi oluÅŸturmak iÃ§in giriÅŸ yapmalÄ±sÄ±nÄ±z."
+            : "Reading testi oluÅŸturulamadÄ±. LÃ¼tfen tekrar deneyin.",
+      });
+    }
+  }
+);
+
+// ======================================================
+// 5. READING Ã–NEMLÄ° KELÄ°MELERÄ°
+// YalnÄ±zca Ã¶ÄŸrencinin aÃ§Ä±k isteÄŸiyle Ã§alÄ±ÅŸÄ±r.
+// Firestore'a kaydetmez.
+// ======================================================
+
+export const generateReadingVocabulary = onRequest(
+  {
+    secrets: [geminiApiKey],
+    cors: true,
+    timeoutSeconds: 180,
+    memory: "512MiB",
+  },
+  async (request, response) => {
+    if (request.method !== "POST") {
+      response.status(405).json({
+        success: false,
+        message: "YalnÄ±zca POST istekleri kabul edilir.",
+      });
+      return;
+    }
+
+    try {
+      await verifyStudentRequest(request);
+
+      const {
+        passage,
+        level,
+      } = request.body ?? {};
+
+      if (
+        typeof passage !== "string" ||
+        !passage.trim() ||
+        typeof level !== "string" ||
+        !level.trim()
+      ) {
+        response.status(400).json({
+          success: false,
+          message: "Reading metni ve Ã¶ÄŸrenci seviyesi gereklidir.",
+        });
+        return;
+      }
+
+      if (passage.length > 30000) {
+        response.status(413).json({
+          success: false,
+          message: "Reading metni Ã§ok uzun.",
+        });
+        return;
+      }
+
+      const prompt = `
+Sen Ä°ngilizce kelime Ã¶ÄŸretimi uzmanÄ±sÄ±n.
+
+Ã–ÄŸrenci Ã¶nemli kelimeleri gÃ¶rmeyi aÃ§Ä±kÃ§a istedi.
+
+Seviye: ${level}
+
+KAYNAK READING METNÄ°:
+
+"""
+${passage}
+"""
+
+KURALLAR:
+
+1. YalnÄ±zca bu metinde geÃ§en kelimeleri seÃ§.
+2. Metinde bulunmayan kelime ekleme.
+3. Ã–ÄŸrencinin seviyesine uygun Ã¶nemli kelimelere Ã¶ncelik ver.
+4. TÃ¼rkÃ§e anlam ve Ä°ngilizce aÃ§Ä±klamayÄ± ayrÄ± alanlarda ver.
+5. Kelimenin metindeki anlamÄ±nÄ± esas al.
+6. Kaynakta bulunmayan Ã¶rnek, eÅŸ anlamlÄ± veya kalÄ±p uydurma.
+7. Tekrarlanan kelimeleri Ã§Ä±kar.
+8. SonuÃ§ yalnÄ±zca Ã¶ÄŸrencinin isteÄŸi iÃ§indir.
+9. YÃ¶netici paneline veya Firestore'a kaydetme.
+
+YalnÄ±zca JSON dÃ¶ndÃ¼r:
+
+{
+  "title": "Ã–nemli Kelimeler",
+  "vocabulary": [
+    {
+      "word": "",
+      "turkishMeaning": "",
+      "englishMeaning": "",
+      "level": "${level}",
+      "sourceText": ""
+    }
+  ]
+}
+
+JSON dÄ±ÅŸÄ±nda aÃ§Ä±klama yazma.
+`;
+
+      const data = await generateGeminiJson(prompt, 0.3);
+
+      if (!isObject(data) || !Array.isArray(data.vocabulary)) {
+        throw new Error("Reading kelime listesi oluÅŸturulamadÄ±.");
+      }
+
+      // AI tarafÄ±ndan Ã¶nerilen kelimenin kaynak metinde
+      // gerÃ§ekten bulunduÄŸunu kontrol et.
+      const sourceWords = new Set(
+        passage
+          .toLocaleLowerCase("en")
+          .replace(/[â€™]/g, "'")
+          .match(/[a-z]+(?:['-][a-z]+)*/g) ?? []
+      );
+
+      const seen = new Set<string>();
+
+      data.vocabulary = data.vocabulary.filter((item: any) => {
+        if (!isObject(item)) return false;
+
+        const word = asText(item.word)
+          .toLocaleLowerCase("en")
+          .replace(/[â€™]/g, "'");
+
+        if (!word || !sourceWords.has(word) || seen.has(word)) {
+          return false;
+        }
+
+        seen.add(word);
+        return true;
+      });
+
+      response.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (error) {
+      logger.error("Reading vocabulary generation error:", error);
+
+      const message =
+        error instanceof Error ? error.message : "";
+
+      response.status(
+        message === "UNAUTHENTICATED" ? 401 : 500
+      ).json({
+        success: false,
+        message:
+          message === "UNAUTHENTICATED"
+            ? "Ã–nemli kelimeleri gÃ¶rmek iÃ§in giriÅŸ yapmalÄ±sÄ±nÄ±z."
+            : "Ã–nemli kelimeler oluÅŸturulamadÄ±. LÃ¼tfen tekrar deneyin.",
+      });
+    }
+  }
+);
+
+
+
+==================================================
+FILE: firestore.rules
+==================================================
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.admin == true;
+    }
+
+    // KullanÄ±cÄ± verileri
+    match /users/{userId} {
+      allow read, create, update, delete: if request.auth != null
+        && request.auth.uid == userId;
+    }
+
+    // Eski Ã¶ÄŸrenme iÃ§erikleri
+    match /learningContent/{contentId} {
+      allow read: if isAdmin()
+        || (
+          request.auth != null
+          && resource.data.status == "approved"
+        );
+
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Yeni ortak iÃ§erik sistemi
+    match /contentItems/{contentId} {
+      allow read: if isAdmin()
+        || (
+          request.auth != null
+          && resource.data.status == "PUBLISHED"
+          && resource.data.isActive == true
+        );
+
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}
+
+
+
+==================================================
+FILE: package.json
+==================================================
+{
+  "name": "akademikdiluygulamasi",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "dependencies": {
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "expo": "~58.0.26",
+    "expo-status-bar": "~58.0.5",
+    "firebase": "^13.4.0",
+    "react": "19.3.0",
+    "react-native": "0.88.1"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web"
+  },
+  "private": true
+}
+
+
+
+==================================================
+FILE: functions\package.json
+==================================================
+{
+  "name": "functions",
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "serve": "npm run build && firebase emulators:start --only functions",
+    "shell": "npm run build && firebase functions:shell",
+    "start": "npm run shell",
+    "deploy": "firebase deploy --only functions",
+    "logs": "firebase functions:log"
+  },
+  "engines": {
+    "node": "22"
+  },
+  "main": "lib/index.js",
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "firebase-admin": "^13.6.0",
+    "firebase-functions": "^7.0.0",
+    "openai": "^7.64.0"
+  },
+  "devDependencies": {
+    "firebase-functions-test": "^3.4.1",
+    "typescript": "^5.7.3"
+  },
+  "private": true
+}
+

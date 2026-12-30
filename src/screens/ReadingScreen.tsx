@@ -245,6 +245,7 @@ export default function ReadingScreen({
       const result = await aiService.generateReadingTest({
         passage: currentPassage.content,
         level: currentPassage.level,
+        //questionCount: 10, soru sayısı sınırla
       });
 
       const rawQuestions = extractArray(result);
@@ -927,7 +928,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#081426",
   },
-  scrollContent: {
+  scrollContent: {// Kaydırılabilir içerik alanının kenar ve alt boşluklarını ayarlar.
     padding: 20,
     paddingBottom: 40,
   },
@@ -952,65 +953,65 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: 22,
   },
-  eyebrow: {
+  eyebrow: {//okuma alanı yazısı
     color: "#60A5FA",
     fontSize: 11,
     fontWeight: "800",
     letterSpacing: 2,
     marginBottom: 8,
   },
-  title: {
+  title: {//okuma ve paragraf yazısı
     color: "#FFFFFF",
     fontSize: 27,
     fontWeight: "800",
     marginBottom: 8,
   },
-  subtitle: {
+  subtitle: {//okuma ve paragraf yazısının altındaki yazı
     color: "#9CAFC7",
     fontSize: 14,
     lineHeight: 21,
   },
-  progressCard: {
+  progressCard: {//okuma ve paragraf yazısının altındaki kutucuk
     backgroundColor: "#12233B",
     padding: 16,
     borderRadius: 16,
     marginBottom: 18,
   },
-  progressTop: {
+  progressTop: {//okuma ve paragraf yazısının altındaki kutucuk
     flexDirection: "row",
     justifyContent: "space-between",
     marginBottom: 12,
   },
-  progressLabel: {
+  progressLabel: {//metin 1/1 yazısı
     color: "#C7D7EA",
     fontSize: 12,
     fontWeight: "600",
   },
-  progressTrack: {
+  progressTrack: {// İlerleme çubuğunun yüksekliğini, arka plan rengini ve köşe yuvarlaklığını ayarlar
     height: 7,
     backgroundColor: "#263B57",
     borderRadius: 10,
     overflow: "hidden",
   },
-  progressFill: {
+  progressFill: {// İlerleme çubuğunun iç rengi
     height: 7,
     backgroundColor: "#3B82F6",
     borderRadius: 10,
   },
-  passageCard: {
+  passageCard: {//okuma metninin olduğu kutucuk
     backgroundColor: "#12233B",
     padding: 20,
     borderRadius: 18,
     marginBottom: 18,
   },
-  sectionLabel: {
+  sectionLabel: {//okuma metni yazısı
     color: "#60A5FA",
     fontSize: 11,
     fontWeight: "800",
     letterSpacing: 1.4,
     marginBottom: 12,
   },
-  passageTitle: {
+  passageTitle: {//metin yazısı
     color: "#FFFFFF",
     fontSize: 21,
     fontWeight: "800",
@@ -1020,12 +1021,12 @@ const styles = StyleSheet.create({
     color: "#8EA5C1",
     fontSize: 12,
   },
-  passageDivider: {
+  passageDivider: {//metinde başlıkla okuma metnini ayıran çizgi
     height: 1,
     backgroundColor: "#2B405D",
     marginVertical: 17,
   },
-  passageContent: {
+  passageContent: { //reading metni yazısı
     color: "#E0EAF6",
     fontSize: 16,
     lineHeight: 27,
@@ -1043,7 +1044,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     minHeight: 48,
   },
-  aiVocabularyCard: {
+  aiVocabularyCard: {//önemli kelimeler kartı
     backgroundColor: "#12233B",
     padding: 20,
     borderRadius: 18,
@@ -1205,7 +1206,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 21,
   },
-  primaryButton: {
+  primaryButton: {//çalışmayı bitir butonu
     backgroundColor: "#2563EB",
     paddingVertical: 15,
     borderRadius: 12,
@@ -1225,7 +1226,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     marginTop: 10,
   },
-  secondaryButtonText: {
+  secondaryButtonText: {//test ürettikten sonra anasayfaya dön yazısı
     color: "#93C5FD",
     fontSize: 14,
     fontWeight: "700",
@@ -1241,7 +1242,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: 15,
   },
-  emptyIcon: {
+  emptyIcon: {//// Kelime veya içerik bulunmadığında gösterilen boş ekran ikonunun ve başlığının görünümünü ayarlar.
     fontSize: 48,
     marginBottom: 18,
   },
@@ -1252,7 +1253,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: 10,
   },
-  emptyDescription: {
+  emptyDescription: {//çalışmayı bitir yazsının üstündeki yazı
     color: "#9CAFC7",
     fontSize: 14,
     lineHeight: 22,

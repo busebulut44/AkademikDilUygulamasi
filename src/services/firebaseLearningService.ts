@@ -1,5 +1,4 @@
-﻿
-import {
+﻿import {
   addDoc,
   collection,
   doc,
@@ -11,6 +10,7 @@ import {
   Timestamp,
   runTransaction,
   setDoc,
+  deleteDoc,
 } from "firebase/firestore";
 
 import { db } from "../config/firebase";
@@ -22,12 +22,18 @@ import type {
   ListeningProgress,
   WritingSubmissionInput,
   WritingSubmission,
+  WritingDraftInput,
+  WritingDraft,
   ActivitySessionInput,
   ActivitySession,
+  VocabularyProgressSummary,
+  PracticeSessionQuestionInput,
+  PracticeSessionQuestion,
 } from "./interfaces/LearningService";
 
 import type {
   ExamId,
+  YokdilField,
   VocabularyWord,
   ReadingPassage,
   WritingTask,
@@ -94,6 +100,7 @@ export class FirebaseLearningService implements LearningService {
     if (compact.startsWith("YOKDIL")) return "YOKDIL";
     if (compact === "IELTS" || compact.startsWith("IELTS")) return "IELTS";
     if (compact === "TOEFL" || compact.startsWith("TOEFL")) return "TOEFL";
+
     if (
       compact === "YKSDIL" ||
       compact === "YKSDILI" ||
@@ -101,6 +108,7 @@ export class FirebaseLearningService implements LearningService {
     ) {
       return "YKS_DIL";
     }
+
     if (
       compact === "GENERAL" ||
       compact === "GENERALENGLISH" ||
@@ -112,14 +120,120 @@ export class FirebaseLearningService implements LearningService {
     return "";
   }
 
+  private normalizeYokdilField(value: unknown): YokdilField | undefined {
+    const normalized = String(value ?? "")
+      .trim()
+      .toLocaleUpperCase("tr-TR")
+      .replace(/İ/g, "I")
+      .replace(/Ş/g, "S")
+      .replace(/Ğ/g, "G")
+      .replace(/Ü/g, "U")
+      .replace(/Ö/g, "O")
+      .replace(/Ç/g, "C")
+      .replace(/[^A-Z]/g, "");
+
+    if (
+      normalized === "SCIENCE" ||
+      normalized === "FEN" ||
+      normalized === "FENBILIMLERI"
+    ) {
+      return "SCIENCE";
+    }
+
+    if (
+      normalized === "HEALTH" ||
+      normalized === "SAGLIK" ||
+      normalized === "SAGLIKBILIMLERI"
+    ) {
+      return "HEALTH";
+    }
+
+    if (
+      normalized === "SOCIAL" ||
+      normalized === "SOSYAL" ||
+      normalized === "SOSYALBILIMLER"
+    ) {
+      return "SOCIAL";
+    }
+
+    return undefined;
+  }
+
+  private getYokdilFields(
+    ...sources: unknown[]
+  ): YokdilField[] {
+    const fields = new Set<YokdilField>();
+
+    for (const source of sources) {
+      if (Array.isArray(source)) {
+        source.forEach((value) => {
+          const field = this.normalizeYokdilField(value);
+          if (field) fields.add(field);
+        });
+
+        continue;
+      }
+
+      const field = this.normalizeYokdilField(source);
+
+      if (field) {
+        fields.add(field);
+      }
+    }
+
+    return Array.from(fields);
+  }
+
+  private matchesYokdilField(
+    item: DataRecord,
+    selectedField?: YokdilField
+  ): boolean {
+    if (!selectedField) {
+      return true;
+    }
+
+    const content = this.getContent(item);
+    const classification = this.toRecord(content.classification);
+    const itemClassification = this.toRecord(item.classification);
+
+    const fields = this.getYokdilFields(
+      item.yokdilField,
+      item.yokdilFields,
+      content.yokdilField,
+      content.yokdilFields,
+      classification.yokdilField,
+      classification.yokdilFields,
+      itemClassification.yokdilField,
+      itemClassification.yokdilFields
+    );
+
+    return fields.includes(selectedField);
+  }
+
+  private matchesVocabularyField(
+    word: DataRecord,
+    selectedField?: YokdilField
+  ): boolean {
+    if (!selectedField) {
+      return true;
+    }
+
+    const fields = this.getYokdilFields(
+      word.yokdilField,
+      word.yokdilFields,
+      word.field,
+      word.fields
+    );
+
+    return fields.includes(selectedField);
+  }
+
   private matchesExam(
     item: DataRecord,
     examId: ExamId
   ): boolean {
     const content = this.getContent(item);
-    const classification = this.toRecord(
-      content.classification
-    );
+    const classification = this.toRecord(content.classification);
 
     const itemExam = this.canonicalExam(
       item.examId ||
@@ -146,14 +260,8 @@ export class FirebaseLearningService implements LearningService {
     const normalizedModule = module.trim().toUpperCase();
 
     const content = this.getContent(item);
-
-    const classification = this.toRecord(
-      content.classification
-    );
-
-    const itemClassification = this.toRecord(
-      item.classification
-    );
+    const classification = this.toRecord(content.classification);
+    const itemClassification = this.toRecord(item.classification);
 
     const primaryModules = [
       item.module,
@@ -165,8 +273,7 @@ export class FirebaseLearningService implements LearningService {
     if (
       primaryModules.some(
         (value) =>
-          String(value || "").trim().toUpperCase() ===
-          normalizedModule
+          String(value || "").trim().toUpperCase() === normalizedModule
       )
     ) {
       return true;
@@ -195,22 +302,26 @@ export class FirebaseLearningService implements LearningService {
     prefix: string
   ): DataRecord {
     const content = this.getContent(item);
+    const classification = this.toRecord(content.classification);
+    const itemClassification = this.toRecord(item.classification);
 
-    const classification = this.toRecord(
-      content.classification
-    );
-
-    const itemClassification = this.toRecord(
-      item.classification
+    const yokdilFields = this.getYokdilFields(
+      entry.yokdilField,
+      entry.yokdilFields,
+      item.yokdilField,
+      item.yokdilFields,
+      content.yokdilField,
+      content.yokdilFields,
+      classification.yokdilField,
+      classification.yokdilFields,
+      itemClassification.yokdilField,
+      itemClassification.yokdilFields
     );
 
     return {
       ...entry,
 
-      id: String(
-        entry.id ||
-        `${item.id}_${prefix}_${index}`
-      ),
+      id: String(entry.id || `${item.id}_${prefix}_${index}`),
 
       examId:
         this.canonicalExam(entry.examId) ||
@@ -229,12 +340,16 @@ export class FirebaseLearningService implements LearningService {
         "UNKNOWN",
 
       yokdilField:
-        entry.yokdilField ||
-        item.yokdilField ||
-        content.yokdilField ||
-        classification.yokdilField ||
-        itemClassification.yokdilField ||
+        this.normalizeYokdilField(entry.yokdilField) ||
+        this.normalizeYokdilField(item.yokdilField) ||
+        this.normalizeYokdilField(content.yokdilField) ||
+        this.normalizeYokdilField(classification.yokdilField) ||
+        this.normalizeYokdilField(itemClassification.yokdilField) ||
+        yokdilFields[0] ||
         undefined,
+
+      yokdilFields:
+        yokdilFields.length > 0 ? yokdilFields : undefined,
 
       source:
         entry.source ||
@@ -260,6 +375,7 @@ export class FirebaseLearningService implements LearningService {
         }
 
         const record = this.toRecord(entry);
+
         return Object.keys(record).length > 0 ? [record] : [];
       });
     }
@@ -302,11 +418,13 @@ export class FirebaseLearningService implements LearningService {
         example = first.trim();
       } else {
         const exampleRecord = this.toRecord(first);
+
         example =
           this.textValue(exampleRecord.sentence) ||
           this.textValue(exampleRecord.english) ||
           this.textValue(exampleRecord.example) ||
           this.textValue(exampleRecord.text);
+
         exampleMeaning =
           this.textValue(exampleRecord.turkishMeaning) ||
           this.textValue(exampleRecord.meaning) ||
@@ -317,8 +435,16 @@ export class FirebaseLearningService implements LearningService {
 
     const examId = this.canonicalExam(entry.examId);
 
+    const yokdilFields = this.getYokdilFields(
+      entry.yokdilField,
+      entry.yokdilFields,
+      entry.field,
+      entry.fields
+    );
+
     return {
       id: String(entry.id || "").replace(/\//g, "_"),
+
       examId: (
         examId === "YDS" ||
         examId === "YOKDIL" ||
@@ -329,13 +455,25 @@ export class FirebaseLearningService implements LearningService {
           ? examId
           : "GENERAL"
       ) as ExamId,
+
       word,
       meaning,
       example,
       exampleMeaning,
-      pronunciation: this.textValue(entry.pronunciation) || undefined,
-      level: this.textValue(entry.level) || "UNKNOWN",
-      yokdilField: entry.yokdilField || undefined,
+
+      pronunciation:
+        this.textValue(entry.pronunciation) || undefined,
+
+      level:
+        this.textValue(entry.level) || "UNKNOWN",
+
+      yokdilField:
+        this.normalizeYokdilField(entry.yokdilField) ||
+        yokdilFields[0] ||
+        undefined,
+
+      yokdilFields:
+        yokdilFields.length > 0 ? yokdilFields : undefined,
     };
   }
 
@@ -344,7 +482,9 @@ export class FirebaseLearningService implements LearningService {
       return value
         .map((option) => {
           if (typeof option === "string") return option.trim();
+
           const record = this.toRecord(option);
+
           return (
             this.textValue(record.text) ||
             this.textValue(record.option) ||
@@ -422,9 +562,9 @@ export class FirebaseLearningService implements LearningService {
 
     const correctAnswer = this.answerIndex(
       withMeta.correctAnswer ??
-        withMeta.answer ??
-        withMeta.correctOption ??
-        withMeta.answerKey,
+      withMeta.answer ??
+      withMeta.correctOption ??
+      withMeta.answerKey,
       options
     );
 
@@ -435,10 +575,10 @@ export class FirebaseLearningService implements LearningService {
     const examId = this.canonicalExam(withMeta.examId);
 
     return {
-      id: String(withMeta.id || `${item.id}_${prefix}_${index}`).replace(
-        /\//g,
-        "_"
-      ),
+      id: String(
+        withMeta.id || `${item.id}_${prefix}_${index}`
+      ).replace(/\//g, "_"),
+
       examId: (
         examId === "YDS" ||
         examId === "YOKDIL" ||
@@ -449,14 +589,68 @@ export class FirebaseLearningService implements LearningService {
           ? examId
           : "GENERAL"
       ) as ExamId,
+
       question,
       options,
       correctAnswer,
+
       explanation:
         this.textValue(withMeta.explanation) ||
         this.textValue(withMeta.answerExplanation),
-      yokdilField: withMeta.yokdilField || undefined,
+
+      yokdilField:
+        this.normalizeYokdilField(withMeta.yokdilField) ||
+        undefined,
+
+      skill: withMeta.skill || undefined,
+      passageTitle:
+        this.textValue(withMeta.passageTitle) || undefined,
+      passageContent:
+        this.textValue(withMeta.passageContent) || undefined,
     };
+  }
+
+  /**
+   * Aynı cevabın aynı görev için sabit bir belge kimliği üretmesini sağlar.
+   * İki ayrı hash kullanılarak çakışma ihtimali azaltılır.
+   */
+  private createWritingSubmissionId(
+    examId: ExamId,
+    taskId: string,
+    answer: string
+  ): string {
+    const normalized = [
+      examId,
+      taskId.trim(),
+      answer.trim().replace(/\s+/g, " "),
+    ].join("::");
+
+    let hash1 = 2166136261;
+    let hash2 = 5381;
+
+    for (let index = 0; index < normalized.length; index += 1) {
+      const code = normalized.charCodeAt(index);
+
+      hash1 = Math.imul(hash1 ^ code, 16777619);
+      hash2 = Math.imul(hash2, 33) ^ code;
+    }
+
+    const first = (hash1 >>> 0).toString(16).padStart(8, "0");
+    const second = (hash2 >>> 0).toString(16).padStart(8, "0");
+
+    return `writing_${first}${second}`;
+  }
+
+  /**
+   * Taslak belge kimliği kullanıcı, sınav ve görev için sabittir.
+   */
+  private createWritingDraftId(
+    examId: ExamId,
+    taskId: string
+  ): string {
+    return `${encodeURIComponent(String(examId))}__${encodeURIComponent(
+      taskId.trim()
+    )}`;
   }
 
   /**
@@ -493,9 +687,7 @@ export class FirebaseLearningService implements LearningService {
 
     const date = new Date(value);
 
-    return Number.isNaN(date.getTime())
-      ? null
-      : date;
+    return Number.isNaN(date.getTime()) ? null : date;
   }
 
   private getReviewIntervalDays(
@@ -511,19 +703,13 @@ export class FirebaseLearningService implements LearningService {
     return intervals[index];
   }
 
-  /**
-   * Tekrar zamanı gelmiş mi kontrol eder.
-   * nextReviewAt bulunmuyorsa kelime tekrar listesine alınır.
-   */
   private isReviewDue(progress: DataRecord): boolean {
     const status = String(
       progress.status ??
       (progress.knewIt === true ? "LEARNED" : "REVIEW")
     ).toUpperCase();
 
-    const nextReviewAt = this.toDate(
-      progress.nextReviewAt
-    );
+    const nextReviewAt = this.toDate(progress.nextReviewAt);
 
     if (!nextReviewAt) {
       return status === "REVIEW";
@@ -532,10 +718,6 @@ export class FirebaseLearningService implements LearningService {
     return nextReviewAt.getTime() <= Date.now();
   }
 
-  /**
-   * Cihazın yerel tarihini YYYY-MM-DD olarak döndürür.
-   * UTC kaynaklı gün kayması engellenir.
-   */
   private getToday(): string {
     const now = new Date();
 
@@ -551,7 +733,8 @@ export class FirebaseLearningService implements LearningService {
   // --------------------------------------------------
 
   async getVocabulary(
-    examId: ExamId
+    examId: ExamId,
+    yokdilField?: YokdilField
   ): Promise<VocabularyWord[]> {
     try {
       const publishedItems = await this.getPublishedItems();
@@ -564,6 +747,25 @@ export class FirebaseLearningService implements LearningService {
           !this.hasModule(item, "VOCABULARY")
         ) {
           continue;
+        }
+
+        if (
+          examId === "YOKDIL" &&
+          yokdilField &&
+          !this.matchesYokdilField(item, yokdilField)
+        ) {
+          const content = this.getContent(item);
+
+          const itemFields = this.getYokdilFields(
+            item.yokdilField,
+            item.yokdilFields,
+            content.yokdilField,
+            content.yokdilFields
+          );
+
+          if (itemFields.length > 0) {
+            continue;
+          }
         }
 
         const content = this.getContent(item);
@@ -618,8 +820,7 @@ export class FirebaseLearningService implements LearningService {
           .trim()
           .toLocaleLowerCase("tr");
 
-        const key =
-          `${normalizedWord}::${normalizedMeaning}`;
+        const key = `${normalizedWord}::${normalizedMeaning}`;
 
         if (!uniqueWords.has(key)) {
           uniqueWords.set(key, word);
@@ -627,7 +828,16 @@ export class FirebaseLearningService implements LearningService {
       }
 
       return Array.from(uniqueWords.values()).flatMap((word) => {
+        if (
+          examId === "YOKDIL" &&
+          yokdilField &&
+          !this.matchesVocabularyField(word, yokdilField)
+        ) {
+          return [];
+        }
+
         const normalized = this.toVocabularyWord(word);
+
         return normalized ? [normalized] : [];
       });
     } catch (error) {
@@ -639,6 +849,7 @@ export class FirebaseLearningService implements LearningService {
     }
   }
 
+
   // --------------------------------------------------
   // VOCABULARY PROGRESS
   // --------------------------------------------------
@@ -646,24 +857,19 @@ export class FirebaseLearningService implements LearningService {
   async getVocabularyProgress(
     userId: string,
     examId: ExamId,
-    wordIds: string[]
-  ) {
+    wordIds: string[],
+    _yokdilField?: YokdilField
+  ): Promise<VocabularyProgressSummary> {
     if (!userId) {
       throw new Error("Kullanıcı girişi gerekli.");
     }
 
     try {
       const snapshot = await getDocs(
-        collection(
-          db,
-          "users",
-          userId,
-          "wordProgress"
-        )
+        collection(db, "users", userId, "wordProgress")
       );
 
       const validWordIds = new Set(wordIds);
-
       const learnedWordIds: string[] = [];
       const reviewWordIds: string[] = [];
 
@@ -676,7 +882,7 @@ export class FirebaseLearningService implements LearningService {
 
         if (
           data.examId &&
-          data.examId !== examId
+          this.canonicalExam(data.examId) !== examId
         ) {
           return;
         }
@@ -686,16 +892,21 @@ export class FirebaseLearningService implements LearningService {
           (data.knewIt === true ? "LEARNED" : "REVIEW")
         ).toUpperCase();
 
-        if (status === "LEARNED" && !this.isReviewDue(data)) {
-          learnedWordIds.push(item.id);
+        // Tekrar Et olarak işaretlenen kelimeler
+        // tekrar tarihi beklenmeden listede gösterilir.
+        if (status === "REVIEW") {
+          reviewWordIds.push(item.id);
           return;
         }
 
-        if (
-          (status === "REVIEW" || status === "LEARNED") &&
-          this.isReviewDue(data)
-        ) {
-          reviewWordIds.push(item.id);
+        // Öğrenilmiş kelimelerin tekrar zamanı geldiyse
+        // tekrar listesine alınır.
+        if (status === "LEARNED") {
+          if (this.isReviewDue(data)) {
+            reviewWordIds.push(item.id);
+          } else {
+            learnedWordIds.push(item.id);
+          }
         }
       });
 
@@ -707,10 +918,7 @@ export class FirebaseLearningService implements LearningService {
         reviewWordIds,
       };
     } catch (error) {
-      console.error(
-        "Vocabulary progress error:",
-        error
-      );
+      console.error("Vocabulary progress error:", error);
 
       throw new Error(
         "Kelime ilerlemesi Firebase üzerinden yüklenemedi."
@@ -729,9 +937,7 @@ export class FirebaseLearningService implements LearningService {
     examId?: ExamId
   ): Promise<void> {
     if (!userId || !wordId) {
-      throw new Error(
-        "Kullanıcı veya kelime bilgisi eksik."
-      );
+      throw new Error("Kullanıcı veya kelime bilgisi eksik.");
     }
 
     try {
@@ -753,112 +959,256 @@ export class FirebaseLearningService implements LearningService {
       );
 
       const historyRef = doc(historyCollection);
-
       const today = this.getToday();
 
-      await runTransaction(
-        db,
-        async (transaction) => {
-          const previousSnapshot =
-            await transaction.get(progressRef);
+      await runTransaction(db, async (transaction) => {
+        const previousSnapshot = await transaction.get(progressRef);
 
-          const previousData =
-            previousSnapshot.exists()
-              ? previousSnapshot.data()
-              : {};
+        const previousData = previousSnapshot.exists()
+          ? previousSnapshot.data()
+          : {};
 
-          const previousReviewCount = Number(
-            previousData.reviewCount ?? 0
+        const previousReviewCount = Math.max(
+          0,
+          Number(previousData.reviewCount ?? 0)
+        );
+
+        const previousConsecutiveCount = Math.max(
+          0,
+          Number(previousData.consecutiveReviewCount ?? 0)
+        );
+
+        const status = knewIt ? "LEARNED" : "REVIEW";
+
+        let consecutiveReviewCount = 0;
+        let nextReviewAt: Timestamp;
+
+        if (knewIt) {
+          consecutiveReviewCount = previousConsecutiveCount + 1;
+
+          const intervalDays = this.getReviewIntervalDays(
+            consecutiveReviewCount
           );
 
-          const previousConsecutiveCount = Number(
-            previousData.consecutiveReviewCount ?? 0
+          const nextDate = new Date();
+          nextDate.setDate(nextDate.getDate() + intervalDays);
+
+          nextReviewAt = Timestamp.fromDate(nextDate);
+        } else {
+          consecutiveReviewCount = 0;
+
+          // Tekrar Et seçildiğinde kelime hemen tekrar listesine girer.
+          nextReviewAt = Timestamp.fromDate(
+            new Date(Date.now() - 1000)
           );
+        }
 
-          const status = knewIt
-            ? "LEARNED"
-            : "REVIEW";
+        const reviewCount = previousReviewCount + 1;
 
-          let consecutiveReviewCount = 0;
-
-          let nextReviewAt: Timestamp | null = null;
-
-          if (knewIt) {
-            consecutiveReviewCount =
-              previousConsecutiveCount + 1;
-
-            const intervalDays =
-              this.getReviewIntervalDays(
-                consecutiveReviewCount
-              );
-
-            const nextDate = new Date();
-            nextDate.setDate(
-              nextDate.getDate() + intervalDays
-            );
-
-            nextReviewAt = Timestamp.fromDate(nextDate);
-          } else {
-            consecutiveReviewCount = 0;
-            // Bilinmeyen kelime aynı gün tekrar listesinde kalır.
-            nextReviewAt = Timestamp.fromDate(
-              new Date(Date.now() - 1000)
-            );
-          }
-
-          const reviewCount =
-            previousReviewCount + 1;
-
-          transaction.set(
-            progressRef,
-            {
-              wordId,
-              status,
-              knewIt,
-
-              ...(examId ? { examId } : {}),
-
-              reviewCount,
-              consecutiveReviewCount,
-
-              lastReviewedAt: serverTimestamp(),
-              lastReviewedDate: today,
-
-              reviewedAt: serverTimestamp(),
-              nextReviewAt,
-
-              updatedAt: serverTimestamp(),
-            },
-            {
-              merge: true,
-            }
-          );
-
-          transaction.set(historyRef, {
+        transaction.set(
+          progressRef,
+          {
             wordId,
             status,
             knewIt,
 
             ...(examId ? { examId } : {}),
 
-            reviewNumber: reviewCount,
+            reviewCount,
             consecutiveReviewCount,
 
-            nextReviewAt,
+            lastReviewedAt: serverTimestamp(),
+            lastReviewedDate: today,
 
             reviewedAt: serverTimestamp(),
-            reviewedDate: today,
-          });
+            nextReviewAt,
+
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+
+        transaction.set(historyRef, {
+          wordId,
+          status,
+          knewIt,
+
+          ...(examId ? { examId } : {}),
+
+          reviewNumber: reviewCount,
+          consecutiveReviewCount,
+
+          nextReviewAt,
+
+          reviewedAt: serverTimestamp(),
+          reviewedDate: today,
+        });
+      });
+    } catch (error) {
+      console.error("Word progress saving error:", error);
+
+      throw new Error(
+        "Kelime ilerlemesi ve tekrar geçmişi kaydedilemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // VOCABULARY REVIEW VIEW COUNTER
+  // --------------------------------------------------
+
+  /**
+   * Tekrar listesindeki bir kelimenin anlamı açıldığında
+   * görüntüleme sayısını Firebase üzerinde artırır.
+   *
+   * Öğrenildi / tekrar et durumuna dokunmaz.
+   * Mevcut reviewCount alanını değiştirmez.
+   */
+  async recordVocabularyReviewView(
+    userId: string,
+    wordId: string,
+    examId: ExamId
+  ): Promise<number> {
+    if (!userId || !wordId || !examId) {
+      throw new Error(
+        "Kullanıcı, kelime veya sınav bilgisi eksik."
+      );
+    }
+
+    try {
+      const safeWordId = encodeURIComponent(wordId);
+      const safeExamId = encodeURIComponent(String(examId));
+
+      // Kelimeye ve sınava özel görüntüleme kaydı.
+      const viewRef = doc(
+        db,
+        "users",
+        userId,
+        "vocabularyReviewViews",
+        `${safeExamId}__${safeWordId}`
+      );
+
+      // Sınava ait toplam görüntüleme sayacı.
+      const statsRef = doc(
+        db,
+        "users",
+        userId,
+        "vocabularyReviewStats",
+        String(examId)
+      );
+
+      const newTotal = await runTransaction(
+        db,
+        async (transaction) => {
+          // Transaction içindeki bütün okumalar yazmalardan önce yapılır.
+          const [viewSnapshot, statsSnapshot] =
+            await Promise.all([
+              transaction.get(viewRef),
+              transaction.get(statsRef),
+            ]);
+
+          const previousWordCount = viewSnapshot.exists()
+            ? Math.max(
+                0,
+                Number(viewSnapshot.data().viewCount) || 0
+              )
+            : 0;
+
+          const previousTotal = statsSnapshot.exists()
+            ? Math.max(
+                0,
+                Number(
+                  statsSnapshot.data().totalReviewViews
+                ) || 0
+              )
+            : 0;
+
+          const nextWordCount = previousWordCount + 1;
+          const nextTotal = previousTotal + 1;
+
+          transaction.set(
+            viewRef,
+            {
+              wordId,
+              examId,
+              viewCount: nextWordCount,
+              lastViewedAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+
+          transaction.set(
+            statsRef,
+            {
+              examId,
+              totalReviewViews: nextTotal,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+
+          return nextTotal;
         }
       );
+
+      return newTotal;
     } catch (error) {
       console.error(
-        "Word progress saving error:",
+        "Vocabulary review view recording error:",
         error
       );
 
       throw new Error(
-        "Kelime ilerlemesi ve tekrar geçmişi kaydedilemedi."
+        "Kelime tekrar görüntülemesi Firebase'e kaydedilemedi."
+      );
+    }
+  }
+
+  /**
+   * Kullanıcının ilgili sınav için toplam tekrar anlamı
+   * görüntüleme sayısını getirir.
+   */
+  async getVocabularyReviewViewCount(
+    userId: string,
+    examId: ExamId
+  ): Promise<number> {
+    if (!userId || !examId) {
+      throw new Error(
+        "Kullanıcı veya sınav bilgisi eksik."
+      );
+    }
+
+    try {
+      const statsRef = doc(
+        db,
+        "users",
+        userId,
+        "vocabularyReviewStats",
+        String(examId)
+      );
+
+      const snapshot = await getDoc(statsRef);
+
+      if (!snapshot.exists()) {
+        return 0;
+      }
+
+      const total = Number(
+        snapshot.data().totalReviewViews ?? 0
+      );
+
+      return Number.isFinite(total)
+        ? Math.max(0, total)
+        : 0;
+    } catch (error) {
+      console.error(
+        "Vocabulary review view count loading error:",
+        error
+      );
+
+      throw new Error(
+        "Kelime tekrar görüntüleme sayısı Firebase üzerinden yüklenemedi."
       );
     }
   }
@@ -869,7 +1219,8 @@ export class FirebaseLearningService implements LearningService {
 
   async getDailyReview(
     userId: string,
-    examId: ExamId
+    examId: ExamId,
+    yokdilField?: YokdilField
   ): Promise<DailyReview> {
     if (!userId) {
       throw new Error("Kullanıcı girişi gerekli.");
@@ -877,18 +1228,15 @@ export class FirebaseLearningService implements LearningService {
 
     try {
       const [words, progressSnapshot] = await Promise.all([
-        this.getVocabulary(examId),
+        this.getVocabulary(examId, yokdilField),
+
         getDocs(
-          collection(
-            db,
-            "users",
-            userId,
-            "wordProgress"
-          )
+          collection(db, "users", userId, "wordProgress")
         ),
       ]);
 
       const today = this.getToday();
+
       const progressMap = new Map<string, DataRecord>();
 
       progressSnapshot.docs.forEach((item) => {
@@ -913,9 +1261,34 @@ export class FirebaseLearningService implements LearningService {
 
         if (
           progress.examId &&
-          progress.examId !== examId
+          this.canonicalExam(progress.examId) !== examId
         ) {
           continue;
+        }
+
+        const lastReviewedDate = String(
+          progress.lastReviewedDate ?? ""
+        );
+
+        const lastReviewedAt = this.toDate(
+          progress.lastReviewedAt
+        );
+
+        // Eski kayıtlar için tarih kontrolü.
+        const legacyDate = lastReviewedAt
+          ? [
+              lastReviewedAt.getFullYear(),
+              String(lastReviewedAt.getMonth() + 1).padStart(2, "0"),
+              String(lastReviewedAt.getDate()).padStart(2, "0"),
+            ].join("-")
+          : "";
+
+        const completedToday =
+          lastReviewedDate === today ||
+          (!lastReviewedDate && legacyDate === today);
+
+        if (completedToday) {
+          completedWordIds.push(wordId);
         }
 
         const status = String(
@@ -923,20 +1296,14 @@ export class FirebaseLearningService implements LearningService {
           (progress.knewIt === true ? "LEARNED" : "REVIEW")
         ).toUpperCase();
 
-        const completedToday =
-          progress.lastReviewedDate === today;
-
-        if (completedToday) {
-          completedWordIds.push(wordId);
-        }
-
-        if (
-          completedToday ||
+        const needsReview =
+          status === "REVIEW" ||
           (
-            (status === "REVIEW" || status === "LEARNED") &&
+            status === "LEARNED" &&
             this.isReviewDue(progress)
-          )
-        ) {
+          );
+
+        if (needsReview) {
           wordIds.push(wordId);
         }
       }
@@ -949,10 +1316,7 @@ export class FirebaseLearningService implements LearningService {
         date: today,
       };
     } catch (error) {
-      console.error(
-        "Daily review loading error:",
-        error
-      );
+      console.error("Daily review loading error:", error);
 
       throw new Error(
         "Günlük tekrar listesi Firebase üzerinden yüklenemedi."
@@ -981,10 +1345,7 @@ export class FirebaseLearningService implements LearningService {
         }
 
         const content = this.getContent(item);
-
-        const readingItems = this.getArray(
-          content.reading
-        );
+        const readingItems = this.getArray(content.reading);
 
         if (
           readingItems.length === 0 &&
@@ -1006,10 +1367,7 @@ export class FirebaseLearningService implements LearningService {
             reading.body ||
             "";
 
-          if (
-            !passageText &&
-            Array.isArray(reading.paragraphs)
-          ) {
+          if (!passageText && Array.isArray(reading.paragraphs)) {
             passageText = reading.paragraphs
               .map((paragraph: unknown) =>
                 typeof paragraph === "string"
@@ -1069,10 +1427,7 @@ export class FirebaseLearningService implements LearningService {
 
       return passages as unknown as ReadingPassage[];
     } catch (error) {
-      console.error(
-        "Reading loading error:",
-        error
-      );
+      console.error("Reading loading error:", error);
 
       throw new Error(
         "Okuma metinleri Firebase üzerinden yüklenemedi."
@@ -1172,10 +1527,7 @@ export class FirebaseLearningService implements LearningService {
 
       return exercises as unknown as ListeningExercise[];
     } catch (error) {
-      console.error(
-        "Listening loading error:",
-        error
-      );
+      console.error("Listening loading error:", error);
 
       throw new Error(
         "Listening içerikleri Firebase üzerinden yüklenemedi."
@@ -1214,35 +1566,40 @@ export class FirebaseLearningService implements LearningService {
 
       return {
         examId,
+
         exerciseId: String(data.exerciseId || ""),
+
         exerciseIndex: Math.max(
           0,
           Number(data.exerciseIndex) || 0
         ),
+
         questionIndex: Math.max(
           0,
           Number(data.questionIndex) || 0
         ),
+
         correctAnswers: Math.max(
           0,
           Number(data.correctAnswers) || 0
         ),
+
         wrongAnswers: Math.max(
           0,
           Number(data.wrongAnswers) || 0
         ),
+
         completed: data.completed === true,
+
         selectedAnswer:
           typeof data.selectedAnswer === "number"
             ? data.selectedAnswer
             : null,
+
         submitted: data.submitted === true,
       };
     } catch (error) {
-      console.error(
-        "Listening progress loading error:",
-        error
-      );
+      console.error("Listening progress loading error:", error);
 
       throw new Error(
         "Listening ilerlemesi Firebase üzerinden yüklenemedi."
@@ -1273,15 +1630,10 @@ export class FirebaseLearningService implements LearningService {
           ...progress,
           updatedAt: serverTimestamp(),
         },
-        {
-          merge: true,
-        }
+        { merge: true }
       );
     } catch (error) {
-      console.error(
-        "Listening progress saving error:",
-        error
-      );
+      console.error("Listening progress saving error:", error);
 
       throw new Error(
         "Listening ilerlemesi Firebase'e kaydedilemedi."
@@ -1290,7 +1642,7 @@ export class FirebaseLearningService implements LearningService {
   }
 
   // --------------------------------------------------
-  // WRITING
+  // WRITING TASKS
   // --------------------------------------------------
 
   async getWriting(
@@ -1300,7 +1652,6 @@ export class FirebaseLearningService implements LearningService {
       const items = await this.getPublishedItems();
 
       const tasks: DataRecord[] = [];
-
       const seen = new Set<string>();
 
       for (const item of items) {
@@ -1337,6 +1688,7 @@ export class FirebaseLearningService implements LearningService {
                   }
 
                   const record = this.toRecord(instruction);
+
                   return (
                     this.textValue(record.text) ||
                     this.textValue(record.instruction)
@@ -1351,16 +1703,20 @@ export class FirebaseLearningService implements LearningService {
           const task = this.addContentMetadata(
             {
               ...writing,
+
               title:
                 this.textValue(writing.title) ||
                 this.textValue(writing.taskType) ||
                 this.textValue(item.title) ||
                 "Writing Task",
+
               description:
                 this.textValue(writing.description) ||
                 this.textValue(writing.prompt) ||
                 this.textValue(writing.instruction),
+
               instructions,
+
               level:
                 this.textValue(writing.level) ||
                 this.textValue(item.level) ||
@@ -1382,17 +1738,13 @@ export class FirebaseLearningService implements LearningService {
           }
 
           seen.add(identity);
-
           tasks.push(task);
         });
       }
 
       return tasks as unknown as WritingTask[];
     } catch (error) {
-      console.error(
-        "Writing loading error:",
-        error
-      );
+      console.error("Writing loading error:", error);
 
       throw new Error(
         "Writing içerikleri Firebase üzerinden yüklenemedi."
@@ -1412,10 +1764,11 @@ export class FirebaseLearningService implements LearningService {
       throw new Error("Kullanıcı girişi gerekli.");
     }
 
+    const answer = submission.answer.trim();
+
     if (
       !submission.taskId ||
-      !submission.answer ||
-      !submission.answer.trim()
+      !answer
     ) {
       throw new Error(
         "Writing görevi veya öğrenci cevabı eksik."
@@ -1423,40 +1776,82 @@ export class FirebaseLearningService implements LearningService {
     }
 
     try {
-      const reference = await addDoc(
-        collection(
-          db,
-          "users",
-          userId,
-          "writingSubmissions"
-        ),
-        {
-          examId: submission.examId,
-          taskId: submission.taskId,
-          taskTitle: submission.taskTitle,
-
-          answer: submission.answer.trim(),
-
-          feedback: submission.feedback || "",
-
-          score:
-            typeof submission.score === "number"
-              ? submission.score
-              : null,
-
-          status: submission.status,
-
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }
+      const submissionId = this.createWritingSubmissionId(
+        submission.examId,
+        submission.taskId,
+        answer
       );
 
-      return reference.id;
+      const submissionRef = doc(
+        db,
+        "users",
+        userId,
+        "writingSubmissions",
+        submissionId
+      );
+
+      await runTransaction(db, async (transaction) => {
+        const existingSnapshot = await transaction.get(submissionRef);
+
+        const existingData = existingSnapshot.exists()
+          ? existingSnapshot.data()
+          : null;
+
+        const existingStatus = String(
+          existingData?.status || ""
+        ).toUpperCase();
+
+        const incomingStatus = submission.status;
+
+        // Aynı cevap daha önce değerlendirilmişse
+        // tekrar gönderilmesi mevcut değerlendirmeyi silmez.
+        const alreadyEvaluated =
+          existingSnapshot.exists() &&
+          existingStatus === "EVALUATED";
+
+        const finalStatus = alreadyEvaluated
+          ? "EVALUATED"
+          : incomingStatus;
+
+        const preserveEvaluation = alreadyEvaluated;
+
+        transaction.set(
+          submissionRef,
+          {
+            examId: submission.examId,
+            taskId: submission.taskId,
+            taskTitle: submission.taskTitle,
+
+            answer,
+
+            level: submission.level || "",
+
+            feedback: preserveEvaluation
+              ? existingData?.feedback || ""
+              : submission.feedback || "",
+
+            score: preserveEvaluation
+              ? existingData?.score ?? null
+              : typeof submission.score === "number"
+                ? submission.score
+                : null,
+
+            status: finalStatus,
+
+            // İlk oluşturulma tarihini koru.
+            ...(existingSnapshot.exists()
+              ? {}
+              : { createdAt: serverTimestamp() }),
+
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      });
+
+      return submissionId;
     } catch (error) {
-      console.error(
-        "Writing submission saving error:",
-        error
-      );
+      console.error("Writing submission saving error:", error);
 
       throw new Error(
         "Writing cevabı Firebase'e kaydedilemedi."
@@ -1486,38 +1881,204 @@ export class FirebaseLearningService implements LearningService {
         )
       );
 
-      const submissions: DataRecord[] =
-        snapshot.docs.map((item): DataRecord => ({
+      const submissions: DataRecord[] = snapshot.docs.map(
+        (item): DataRecord => ({
           id: item.id,
           ...item.data(),
-        }));
-
-      const filteredSubmissions =
-        submissions.filter(
-          (item) => item.examId === examId
-        );
-
-      filteredSubmissions.sort(
-        (a, b) => {
-          const dateA =
-            this.toDate(a.createdAt)?.getTime() ?? 0;
-
-          const dateB =
-            this.toDate(b.createdAt)?.getTime() ?? 0;
-
-          return dateB - dateA;
-        }
+        })
       );
+
+      const filteredSubmissions = submissions.filter(
+        (item) => item.examId === examId
+      );
+
+      filteredSubmissions.sort((a, b) => {
+        const dateA = this.toDate(a.createdAt)?.getTime() ?? 0;
+        const dateB = this.toDate(b.createdAt)?.getTime() ?? 0;
+
+        return dateB - dateA;
+      });
 
       return filteredSubmissions as unknown as WritingSubmission[];
     } catch (error) {
-      console.error(
-        "Writing submission loading error:",
-        error
-      );
+      console.error("Writing submission loading error:", error);
 
       throw new Error(
         "Writing geçmişi Firebase üzerinden yüklenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // SAVE WRITING DRAFT
+  // --------------------------------------------------
+
+  async saveWritingDraft(
+    userId: string,
+    draft: WritingDraftInput
+  ): Promise<void> {
+    if (!userId) {
+      throw new Error("Kullanıcı girişi gerekli.");
+    }
+
+    if (!draft.taskId || !draft.examId) {
+      throw new Error("Writing taslağı için görev veya sınav bilgisi eksik.");
+    }
+
+    try {
+      const draftId = this.createWritingDraftId(
+        draft.examId,
+        draft.taskId
+      );
+
+      const draftRef = doc(
+        db,
+        "users",
+        userId,
+        "writingDrafts",
+        draftId
+      );
+
+      const answer = draft.answer ?? "";
+
+      await runTransaction(db, async (transaction) => {
+        const existingSnapshot = await transaction.get(draftRef);
+
+        transaction.set(
+          draftRef,
+          {
+            examId: draft.examId,
+            taskId: draft.taskId,
+            taskTitle: draft.taskTitle,
+            answer,
+            level: draft.level || "",
+
+            // Taslağın ilk oluşturulma tarihini değiştirme.
+            ...(existingSnapshot.exists()
+              ? {}
+              : { createdAt: serverTimestamp() }),
+
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      });
+    } catch (error) {
+      console.error("Writing draft saving error:", error);
+
+      throw new Error(
+        "Writing taslağı Firebase'e kaydedilemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // GET WRITING DRAFTS
+  // --------------------------------------------------
+
+   // --------------------------------------------------
+  // GET WRITING DRAFTS
+  // --------------------------------------------------
+
+  async getWritingDrafts(
+    userId: string,
+    examId: ExamId
+  ): Promise<WritingDraft[]> {
+    if (!userId) {
+      throw new Error("Kullanıcı girişi gerekli.");
+    }
+
+    try {
+      const snapshot = await getDocs(
+        collection(
+          db,
+          "users",
+          userId,
+          "writingDrafts"
+        )
+      );
+
+      const drafts: WritingDraft[] = [];
+
+      snapshot.docs.forEach((documentSnapshot) => {
+        const data = documentSnapshot.data();
+
+        const savedExamId = String(data.examId ?? "");
+        const savedTaskId = String(data.taskId ?? "");
+
+        // Sınav veya görev bilgisi eksik kayıtları kullanma.
+        if (!savedTaskId || savedExamId !== examId) {
+          return;
+        }
+
+        const draft: WritingDraft = {
+          id: documentSnapshot.id,
+          examId: savedExamId as ExamId,
+          taskId: savedTaskId,
+          taskTitle: String(data.taskTitle ?? ""),
+          answer: String(data.answer ?? ""),
+          level: String(data.level ?? ""),
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        };
+
+        drafts.push(draft);
+      });
+
+      drafts.sort((a, b) => {
+        const dateA = this.toDate(a.updatedAt)?.getTime() ?? 0;
+        const dateB = this.toDate(b.updatedAt)?.getTime() ?? 0;
+
+        return dateB - dateA;
+      });
+
+      return drafts;
+    } catch (error) {
+      console.error("Writing drafts loading error:", error);
+
+      throw new Error(
+        "Writing taslakları Firebase üzerinden yüklenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // DELETE WRITING DRAFT
+  // --------------------------------------------------
+
+  async deleteWritingDraft(
+    userId: string,
+    examId: ExamId,
+    taskId: string
+  ): Promise<void> {
+    if (!userId) {
+      throw new Error("Kullanıcı girişi gerekli.");
+    }
+
+    if (!taskId) {
+      throw new Error("Silinecek Writing görevi belirtilmedi.");
+    }
+
+    try {
+      const draftId = this.createWritingDraftId(
+        examId,
+        taskId
+      );
+
+      const draftRef = doc(
+        db,
+        "users",
+        userId,
+        "writingDrafts",
+        draftId
+      );
+
+      await deleteDoc(draftRef);
+    } catch (error) {
+      console.error("Writing draft deletion error:", error);
+
+      throw new Error(
+        "Writing taslağı Firebase üzerinden silinemedi."
       );
     }
   }
@@ -1536,7 +2097,6 @@ export class FirebaseLearningService implements LearningService {
       const items = await this.getPublishedItems();
 
       const questions: DataRecord[] = [];
-
       const seen = new Set<string>();
 
       const addQuestion = (
@@ -1555,8 +2115,7 @@ export class FirebaseLearningService implements LearningService {
         if (!normalized) return;
 
         const identity = String(
-          normalized.id ||
-          normalized.question
+          normalized.id || normalized.question
         );
 
         if (seen.has(identity)) {
@@ -1570,6 +2129,7 @@ export class FirebaseLearningService implements LearningService {
 
       for (const item of items) {
         const content = this.getContent(item);
+
         const documentType = String(
           content.documentType || ""
         ).toUpperCase();
@@ -1602,12 +2162,24 @@ export class FirebaseLearningService implements LearningService {
         if (normalizedModule === "READING") {
           this.getArray(content.reading).forEach(
             (reading, readingIndex) => {
-              this.getArray(
-                reading.questions
-              ).forEach(
+              this.getArray(reading.questions).forEach(
                 (question, questionIndex) => {
                   addQuestion(
-                    question,
+                    {
+                      ...question,
+                      passageTitle:
+                        reading.title ||
+                        item.title ||
+                        content.title ||
+                        "",
+                      passageContent:
+                        reading.content ||
+                        reading.passage ||
+                        reading.text ||
+                        reading.readingText ||
+                        reading.body ||
+                        "",
+                    },
                     item,
                     readingIndex * 100 + questionIndex,
                     "reading_question"
@@ -1625,31 +2197,24 @@ export class FirebaseLearningService implements LearningService {
             ...this.getArray(content.audioExercises),
           ];
 
-          listeningItems.forEach(
-            (exercise, exerciseIndex) => {
-              this.getArray(
-                exercise.questions
-              ).forEach(
-                (question, questionIndex) => {
-                  addQuestion(
-                    question,
-                    item,
-                    exerciseIndex * 100 + questionIndex,
-                    "listening_question"
-                  );
-                }
-              );
-            }
-          );
+          listeningItems.forEach((exercise, exerciseIndex) => {
+            this.getArray(exercise.questions).forEach(
+              (question, questionIndex) => {
+                addQuestion(
+                  question,
+                  item,
+                  exerciseIndex * 100 + questionIndex,
+                  "listening_question"
+                );
+              }
+            );
+          });
         }
       }
 
       return questions as unknown as PracticeQuestion[];
     } catch (error) {
-      console.error(
-        "Module questions loading error:",
-        error
-      );
+      console.error("Module questions loading error:", error);
 
       throw new Error(
         `${normalizedModuleLabel(module)} soruları Firebase üzerinden yüklenemedi.`
@@ -1664,10 +2229,7 @@ export class FirebaseLearningService implements LearningService {
   async getQuestions(
     examId: ExamId
   ): Promise<PracticeQuestion[]> {
-    return this.getModuleQuestions(
-      examId,
-      "PRACTICE"
-    );
+    return this.getModuleQuestions(examId, "PRACTICE");
   }
 
   // --------------------------------------------------
@@ -1696,8 +2258,7 @@ export class FirebaseLearningService implements LearningService {
         "activitySessions"
       );
 
-      const normalizedModule =
-        session.module.toUpperCase();
+      const normalizedModule = session.module.toUpperCase();
 
       const activityData = {
         ...session,
@@ -1727,10 +2288,6 @@ export class FirebaseLearningService implements LearningService {
         createdAt: serverTimestamp(),
       };
 
-      /*
-       * Listening tamamlanma kaydı sabit belge kimliğiyle yazılır.
-       * Aynı etkinlik tekrar gönderilirse yeni geçmiş kaydı açılmaz.
-       */
       if (normalizedModule === "LISTENING") {
         const safeActivityId = session.activityId.replace(
           /[^a-zA-Z0-9_-]/g,
@@ -1745,9 +2302,7 @@ export class FirebaseLearningService implements LearningService {
         await setDoc(
           activityRef,
           activityData,
-          {
-            merge: true,
-          }
+          { merge: true }
         );
 
         return activityRef.id;
@@ -1760,10 +2315,7 @@ export class FirebaseLearningService implements LearningService {
 
       return reference.id;
     } catch (error) {
-      console.error(
-        "Activity session saving error:",
-        error
-      );
+      console.error("Activity session saving error:", error);
 
       throw new Error(
         "Etkinlik sonucu Firebase'e kaydedilemedi."
@@ -1794,51 +2346,291 @@ export class FirebaseLearningService implements LearningService {
         )
       );
 
-      const sessions: DataRecord[] =
-        snapshot.docs.map((item): DataRecord => ({
+      const sessions: DataRecord[] = snapshot.docs.map(
+        (item): DataRecord => ({
           id: item.id,
           ...item.data(),
-        }));
-
-      const filteredSessions = sessions.filter(
-        (item) => {
-          if (item.examId !== examId) {
-            return false;
-          }
-
-          if (
-            module &&
-            String(item.module || "").toUpperCase() !==
-              module.toUpperCase()
-          ) {
-            return false;
-          }
-
-          return true;
-        }
+        })
       );
 
-      filteredSessions.sort(
-        (a, b) => {
-          const dateA =
-            this.toDate(a.createdAt)?.getTime() ?? 0;
-
-          const dateB =
-            this.toDate(b.createdAt)?.getTime() ?? 0;
-
-          return dateB - dateA;
+      const filteredSessions = sessions.filter((item) => {
+        if (item.examId !== examId) {
+          return false;
         }
-      );
+
+        if (
+          module &&
+          String(item.module || "").toUpperCase() !==
+            module.toUpperCase()
+        ) {
+          return false;
+        }
+
+        return true;
+      });
+
+      filteredSessions.sort((a, b) => {
+        const dateA = this.toDate(a.createdAt)?.getTime() ?? 0;
+        const dateB = this.toDate(b.createdAt)?.getTime() ?? 0;
+
+        return dateB - dateA;
+      });
 
       return filteredSessions as unknown as ActivitySession[];
     } catch (error) {
+      console.error("Activity history loading error:", error);
+
+      throw new Error(
+        "Etkinlik geçmişi Firebase üzerinden yüklenemedi."
+      );
+    }
+  }
+
+  // --------------------------------------------------
+  // PRACTICE SESSION QUESTIONS
+  // --------------------------------------------------
+
+  async savePracticeSession(
+    userId: string,
+    session: ActivitySessionInput,
+    questions: PracticeSessionQuestionInput[]
+  ): Promise<string> {
+    if (!userId) {
+      throw new Error("Kullanıcı girişi gerekli.");
+    }
+
+    if (!session.module || !session.activityId) {
+      throw new Error(
+        "Test modülü veya etkinlik bilgisi eksik."
+      );
+    }
+
+    if (!Array.isArray(questions) || questions.length === 0) {
+      throw new Error(
+        "Kaydedilecek test sorusu bulunamadı."
+      );
+    }
+
+    try {
+      const activityCollection = collection(
+        db,
+        "users",
+        userId,
+        "activitySessions"
+      );
+
+      const sessionRef = doc(activityCollection);
+
+      const normalizedModule = session.module.toUpperCase();
+
+      const activityData = {
+        ...session,
+        module: normalizedModule,
+        totalQuestions: questions.length,
+        correctAnswers: Math.max(
+          0,
+          Number(session.correctAnswers) || 0
+        ),
+        wrongAnswers: Math.max(
+          0,
+          Number(session.wrongAnswers) || 0
+        ),
+        score: Math.max(
+          0,
+          Number(session.score) || 0
+        ),
+        sourceType: session.sourceType || "PUBLISHED",
+        createdAt: serverTimestamp(),
+      };
+
+      await setDoc(sessionRef, activityData);
+
+      try {
+        const questionsCollection = collection(
+          db,
+          "users",
+          userId,
+          "activitySessions",
+          sessionRef.id,
+          "questions"
+        );
+
+        await Promise.all(
+          questions.map((question, index) => {
+            const questionRef = doc(questionsCollection);
+
+            const questionData = {
+              questionId: question.id,
+              examId: question.examId,
+              question: question.question,
+              options: question.options,
+              correctAnswer: question.correctAnswer,
+              explanation: question.explanation || "",
+              yokdilField: question.yokdilField || null,
+              skill: question.skill || null,
+              passageTitle: question.passageTitle || null,
+              passageContent: question.passageContent || null,
+              selectedAnswer: question.selectedAnswer,
+              isCorrect: question.isCorrect,
+              order: index,
+              createdAt: serverTimestamp(),
+            };
+
+            return setDoc(questionRef, questionData);
+          })
+        );
+      } catch (questionError) {
+        const questionsCollection = collection(
+          db,
+          "users",
+          userId,
+          "activitySessions",
+          sessionRef.id,
+          "questions"
+        );
+
+        const savedQuestions = await getDocs(
+          questionsCollection
+        );
+
+        await Promise.all(
+          savedQuestions.docs.map((item) =>
+            deleteDoc(item.ref)
+          )
+        );
+
+        await deleteDoc(sessionRef);
+
+        throw questionError;
+      }
+
+      return sessionRef.id;
+    } catch (error) {
       console.error(
-        "Activity history loading error:",
+        "Practice session saving error:",
         error
       );
 
       throw new Error(
-        "Etkinlik geçmişi Firebase üzerinden yüklenemedi."
+        "Test sonucu ve soruları Firebase'e kaydedilemedi."
+      );
+    }
+  }
+
+  async getPracticeSessionQuestions(
+    userId: string,
+    sessionId: string
+  ): Promise<PracticeSessionQuestion[]> {
+    if (!userId || !sessionId) {
+      throw new Error(
+        "Kullanıcı veya test geçmişi bilgisi eksik."
+      );
+    }
+
+    try {
+      const questionsCollection = collection(
+        db,
+        "users",
+        userId,
+        "activitySessions",
+        sessionId,
+        "questions"
+      );
+
+      const snapshot = await getDocs(
+        questionsCollection
+      );
+
+      const questions: PracticeSessionQuestion[] =
+        snapshot.docs.map((item) => {
+          const data = item.data();
+
+          return {
+            id: String(data.questionId || item.id),
+            examId: data.examId as ExamId,
+            question: String(data.question || ""),
+            options: Array.isArray(data.options)
+              ? data.options
+              : [],
+            correctAnswer: Number(data.correctAnswer),
+            explanation: String(data.explanation || ""),
+            yokdilField:
+              data.yokdilField || undefined,
+            skill: data.skill || undefined,
+            passageTitle:
+              data.passageTitle || undefined,
+            passageContent:
+              data.passageContent || undefined,
+            selectedAnswer: Number(data.selectedAnswer),
+            isCorrect: data.isCorrect === true,
+            order: Number(data.order) || 0,
+          };
+        });
+
+      questions.sort(
+        (a, b) => a.order - b.order
+      );
+
+      return questions;
+    } catch (error) {
+      console.error(
+        "Practice session questions loading error:",
+        error
+      );
+
+      throw new Error(
+        "Test soruları Firebase üzerinden yüklenemedi."
+      );
+    }
+  }
+
+  async deleteActivitySession(
+    userId: string,
+    sessionId: string
+  ): Promise<void> {
+    if (!userId || !sessionId) {
+      throw new Error(
+        "Kullanıcı veya silinecek test bilgisi eksik."
+      );
+    }
+
+    try {
+      const questionsCollection = collection(
+        db,
+        "users",
+        userId,
+        "activitySessions",
+        sessionId,
+        "questions"
+      );
+
+      const questionsSnapshot = await getDocs(
+        questionsCollection
+      );
+
+      await Promise.all(
+        questionsSnapshot.docs.map((item) =>
+          deleteDoc(item.ref)
+        )
+      );
+
+      const sessionRef = doc(
+        db,
+        "users",
+        userId,
+        "activitySessions",
+        sessionId
+      );
+
+      await deleteDoc(sessionRef);
+    } catch (error) {
+      console.error(
+        "Activity session deletion error:",
+        error
+      );
+
+      throw new Error(
+        "Test geçmişi Firebase üzerinden silinemedi."
       );
     }
   }
@@ -1861,30 +2653,15 @@ export class FirebaseLearningService implements LearningService {
         activitySnapshot,
       ] = await Promise.all([
         getDocs(
-          collection(
-            db,
-            "users",
-            userId,
-            "answers"
-          )
+          collection(db, "users", userId, "answers")
         ),
 
         getDocs(
-          collection(
-            db,
-            "users",
-            userId,
-            "wordProgress"
-          )
+          collection(db, "users", userId, "wordProgress")
         ),
 
         getDocs(
-          collection(
-            db,
-            "users",
-            userId,
-            "activitySessions"
-          )
+          collection(db, "users", userId, "activitySessions")
         ),
       ]);
 
@@ -1900,35 +2677,29 @@ export class FirebaseLearningService implements LearningService {
         (item) => item.data()
       );
 
-      const totalWordsLearned =
-        wordProgress.filter((item) => {
-          const status = String(
-            item.status ??
-            (item.knewIt === true ? "LEARNED" : "REVIEW")
-          ).toUpperCase();
+      const totalWordsLearned = wordProgress.filter((item) => {
+        const status = String(
+          item.status ??
+          (item.knewIt === true ? "LEARNED" : "REVIEW")
+        ).toUpperCase();
 
-          return status === "LEARNED";
-        }).length;
+        return status === "LEARNED";
+      }).length;
 
-      const totalWordsReviewed =
-        wordProgress.reduce(
-          (total, item) =>
-            total +
-            Math.max(
-              0,
-              Number(item.reviewCount ?? 1)
-            ),
-          0
-        );
+      const totalWordsReviewed = wordProgress.reduce(
+        (total, item) =>
+          total +
+          Math.max(0, Number(item.reviewCount ?? 1)),
+        0
+      );
 
       const today = this.getToday();
 
-      const todayWordsReviewed =
-        wordProgress.filter(
-          (item) => item.lastReviewedDate === today
-        ).length;
+      const todayWordsReviewed = wordProgress.filter(
+        (item) => item.lastReviewedDate === today
+      ).length;
 
-      const dailyGoal = 20;
+      const dailyGoal = 20; //öğrenilcek kelime sayısı
 
       const studyMinutes = activities.reduce(
         (total, item) =>
@@ -1961,10 +2732,7 @@ export class FirebaseLearningService implements LearningService {
         dailyGoal,
       };
     } catch (error) {
-      console.error(
-        "Progress loading error:",
-        error
-      );
+      console.error("Progress loading error:", error);
 
       throw new Error(
         "Öğrenme ilerlemesi Firebase üzerinden yüklenemedi."
@@ -2008,10 +2776,7 @@ export class FirebaseLearningService implements LearningService {
         }
       );
     } catch (error) {
-      console.error(
-        "Answer saving error:",
-        error
-      );
+      console.error("Answer saving error:", error);
 
       throw new Error(
         "Cevap Firebase'e kaydedilemedi."
@@ -2020,8 +2785,6 @@ export class FirebaseLearningService implements LearningService {
   }
 }
 
-function normalizedModuleLabel(
-  module: string
-): string {
+function normalizedModuleLabel(module: string): string {
   return String(module || "Modül").toUpperCase();
 }

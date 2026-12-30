@@ -28,6 +28,16 @@ export interface AdminContentItem {
   status: AdminContentStatus;
 }
 
+export interface AdminClassification {
+  examId: string;
+  module: string;
+  level: string;
+  yokdilField: string | null;
+  confirmed: boolean;
+  confirmedBy: string;
+  confirmedAt: number;
+}
+
 const CONTENT_COLLECTION = "contentItems";
 
 const MODULES = [
@@ -51,11 +61,7 @@ const EXAMS = [
 ];
 
 function isRecord(value: unknown): value is Record<string, any> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value)
-  );
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function normalizeModule(value: unknown): string | null {
@@ -63,9 +69,7 @@ function normalizeModule(value: unknown): string | null {
 
   const normalized = value.trim().toUpperCase();
 
-  return MODULES.includes(
-    normalized as (typeof MODULES)[number]
-  )
+  return MODULES.includes(normalized as (typeof MODULES)[number])
     ? normalized
     : null;
 }
@@ -90,10 +94,11 @@ function normalizeLevel(value: unknown): string {
 
   if (LEVELS.includes(normalized)) return normalized;
 
-  const singleLevel = normalized.match(/\b(A1|A2|B1|B2|C1|C2)\b/);
-  const hasRange = /[-/]/.test(normalized);
+  const match = normalized.match(
+    /(?:^|[^A-Z0-9])(A1|A2|B1|B2|C1|C2)(?:$|[^A-Z0-9])/
+  );
 
-  if (singleLevel && !hasRange) return singleLevel[1];
+  if (match) return match[1];
 
   const aliases: Record<string, string> = {
     BEGINNER: "A1",
@@ -108,6 +113,15 @@ function normalizeLevel(value: unknown): string {
   return aliases[foldLabel(value)] ?? "UNKNOWN";
 }
 
+function resolveLevel(...values: unknown[]): string {
+  for (const value of values) {
+    const level = normalizeLevel(value);
+    if (level !== "UNKNOWN") return level;
+  }
+
+  return "UNKNOWN";
+}
+
 function normalizeExam(value: unknown): string | null {
   if (typeof value !== "string") return null;
 
@@ -116,9 +130,10 @@ function normalizeExam(value: unknown): string | null {
   if (!compact) return null;
   if (compact === "YDS") return "YDS";
   if (compact.startsWith("YOKDIL")) return "YOKDIL";
-  if (compact === "IELTS" || compact.startsWith("IELTS")) return "IELTS";
-  if (compact === "TOEFL" || compact.startsWith("TOEFL")) return "TOEFL";
+  if (compact.startsWith("IELTS")) return "IELTS";
+  if (compact.startsWith("TOEFL")) return "TOEFL";
   if (compact === "YKSDIL" || compact === "YKSDILI") return "YKS_DIL";
+
   if (
     compact === "GENERAL" ||
     compact === "GENERALENGLISH" ||
@@ -211,9 +226,7 @@ function firstText(
   return "";
 }
 
-function normalizeVocabularyItem(
-  value: unknown
-): Record<string, any> {
+function normalizeVocabularyItem(value: unknown): Record<string, any> {
   if (!isRecord(value)) {
     return {
       word: String(value ?? ""),
@@ -272,16 +285,10 @@ function normalizeVocabularyItem(
     englishMeaning,
     englishDefinition: englishMeaning,
     meaning: turkishMeaning,
-
     synonyms: normalizeStringArray(value.synonyms),
     collocations: normalizeStringArray(value.collocations),
     examples: normalizeContentArray(value.examples),
-
-    level:
-      typeof value.level === "string"
-        ? value.level.trim().toUpperCase()
-        : "",
-
+    level: resolveLevel(value.level),
     sourcePage,
   };
 }
@@ -305,10 +312,7 @@ function toAdminItem(
   raw: Record<string, any>
 ): AdminContentItem {
   const timestamp = getTimestamp(raw.createdAt);
-
-  const content = isRecord(raw.content)
-    ? raw.content
-    : {};
+  const content = isRecord(raw.content) ? raw.content : {};
 
   const validStatuses: AdminContentStatus[] = [
     "PENDING_REVIEW",
@@ -328,7 +332,18 @@ function toAdminItem(
       typeof raw.source?.fileName === "string"
         ? raw.source.fileName
         : "Dosya adı yok",
-    data: content,
+    data: {
+      ...content,
+
+      // Admin ekranı hem AI önerisini hem admin kararını okuyabilir.
+      examId: raw.examId ?? content.examId ?? null,
+      module: raw.module ?? content.module ?? null,
+      level: raw.level ?? content.level ?? "UNKNOWN",
+      yokdilField: raw.yokdilField ?? content.yokdilField ?? null,
+
+      aiAnalysis: raw.aiAnalysis ?? null,
+      adminClassification: raw.adminClassification ?? null,
+    },
     createdAt: new Date(timestamp).toLocaleString("tr-TR"),
     status,
   };
@@ -337,7 +352,8 @@ function toAdminItem(
 export async function saveAnalyzedPdf(
   fileName: string,
   data: Record<string, any>,
-  createdBy: string
+  createdBy: string,
+  analysisMode: "GENERAL" | "VOCABULARY" = "GENERAL"
 ): Promise<AdminContentItem> {
   if (!fileName.trim()) {
     throw new Error("PDF dosya adı bulunamadı.");
@@ -355,33 +371,24 @@ export async function saveAnalyzedPdf(
     ? data.classification
     : {};
 
- const isVocabularyOnly =
-  (
-    typeof data.documentType === "string"
-      ? data.documentType.trim().toUpperCase()
-      : ""
-  ) === "VOCABULARY_LIST" || (
-      normalizeModule(classification.module) === "VOCABULARY" &&
-      Array.isArray(data.vocabulary) &&
-      data.vocabulary.length > 0 &&
-      data.analysisMode === "VOCABULARY"
+  const isVocabularyOnly =
+    analysisMode === "VOCABULARY" ||
+    (
+      typeof data.documentType === "string" &&
+      data.documentType.trim().toUpperCase() === "VOCABULARY_LIST"
     );
 
-  const normalizedVocabulary = normalizeContentArray(
-    data.vocabulary
-  )
+  const normalizedVocabulary = normalizeContentArray(data.vocabulary)
     .map(normalizeVocabularyItem)
     .filter((item) => item.word.trim().length > 0);
 
   if (isVocabularyOnly && normalizedVocabulary.length === 0) {
-    throw new Error(
-      "PDF dosyasında kaydedilebilecek kelime bulunamadı."
-    );
+    throw new Error("PDF dosyasında kaydedilebilecek kelime bulunamadı.");
   }
 
   const primaryModule = isVocabularyOnly
     ? "VOCABULARY"
-    : normalizeModule(classification.module);
+    : normalizeModule(classification.module ?? data.module);
 
   const detectedModules = isVocabularyOnly
     ? ["VOCABULARY"]
@@ -393,27 +400,33 @@ export async function saveAnalyzedPdf(
         ),
       ];
 
-  if (
-    primaryModule &&
-    !detectedModules.includes(primaryModule)
-  ) {
+  if (primaryModule && !detectedModules.includes(primaryModule)) {
     detectedModules.unshift(primaryModule);
   }
 
-  const module =
-    primaryModule ?? detectedModules[0] ?? "UNKNOWN";
+  const module = primaryModule ?? detectedModules[0] ?? "UNKNOWN";
 
-  const level = normalizeLevel(classification.level);
-  const examId = normalizeExam(classification.examId);
+  const level = resolveLevel(
+    classification.level,
+    data.level,
+    data.cefrLevel,
+    data.suggestedLevel,
+    data.detectedLevel,
+    normalizedVocabulary.find((item) => item.level !== "UNKNOWN")?.level
+  );
+
+  const examId = normalizeExam(
+    classification.examId ?? data.examId ?? data.exam
+  );
 
   const yokdilField =
     examId === "YOKDIL"
-      ? normalizeYokdilField(classification.yokdilField)
+      ? normalizeYokdilField(
+          classification.yokdilField ?? data.yokdilField
+        )
       : null;
 
-  const confidence = normalizeConfidence(
-    classification.confidence
-  );
+  const confidence = normalizeConfidence(classification.confidence);
 
   const needsAdminConfirmation =
     classification.needsAdminConfirmation === true ||
@@ -424,67 +437,58 @@ export async function saveAnalyzedPdf(
     confidence < 0.7 ||
     (examId === "YOKDIL" && !yokdilField);
 
+  const normalizedClassification = {
+    ...classification,
+    examId,
+    module,
+    level,
+    yokdilField,
+    confidence,
+    needsAdminConfirmation,
+  };
+
   const normalizedData: Record<string, any> = {
     ...data,
-
     title:
       typeof data.title === "string" && data.title.trim()
         ? data.title.trim()
         : fileName,
-
     summary:
       typeof data.summary === "string"
         ? data.summary
         : "",
-
+    level,
+    examId,
+    module,
+    yokdilField,
     documentType: isVocabularyOnly
       ? "VOCABULARY_LIST"
       : data.documentType,
-
-    classification: {
-      ...classification,
-      examId,
-      module,
-      level,
-      yokdilField,
-      confidence,
-      needsAdminConfirmation,
-    },
-
+    classification: normalizedClassification,
     detectedModules,
-
     vocabulary: normalizedVocabulary,
-
     reading: isVocabularyOnly
       ? []
       : normalizeContentArray(data.reading),
-
     listening: isVocabularyOnly
       ? []
       : normalizeContentArray(data.listening),
-
     writing: isVocabularyOnly
       ? []
       : normalizeContentArray(data.writing),
-
     writingTasks: isVocabularyOnly
       ? []
       : normalizeContentArray(data.writingTasks),
-
     questions: isVocabularyOnly
       ? []
       : normalizeContentArray(data.questions),
-
     grammarTopics: isVocabularyOnly
       ? []
       : normalizeContentArray(data.grammarTopics),
-
     translationTasks: isVocabularyOnly
       ? []
       : normalizeContentArray(data.translationTasks),
-
     warnings: normalizeStringArray(data.warnings),
-
     extraction: isRecord(data.extraction)
       ? data.extraction
       : {
@@ -501,25 +505,26 @@ export async function saveAnalyzedPdf(
   }
 
   const now = Date.now();
-
   const contentRef = doc(collection(db, CONTENT_COLLECTION));
 
   const item = {
     id: contentRef.id,
-
     title: normalizedData.title,
     description: normalizedData.summary,
 
+    // Bunlar başlangıçta AI önerisidir.
+    // Admin kaydettiğinde son sınıflandırma alanları güncellenir.
     module,
     detectedModules: normalizedData.detectedModules,
-
     examId,
     level,
     yokdilField,
 
     language: "mixed",
-
     content: normalizedData,
+
+    // Admin henüz son sınıflandırmayı onaylamadı.
+    adminClassification: null,
 
     status: "PENDING_REVIEW" as AdminContentStatus,
 
@@ -529,11 +534,10 @@ export async function saveAnalyzedPdf(
       originalFileName: fileName,
     },
 
+    // AI önerileri burada korunur.
     aiAnalysis: {
       analyzed: true,
-      analysisMode: isVocabularyOnly
-        ? "VOCABULARY"
-        : "GENERAL",
+      analysisMode: isVocabularyOnly ? "VOCABULARY" : "GENERAL",
       confidence,
       suggestedModule: module,
       suggestedExam: examId,
@@ -579,7 +583,6 @@ export async function getAdminContentByStatus(
     .sort((a, b) => {
       const aTime = new Date(a.createdAt).getTime();
       const bTime = new Date(b.createdAt).getTime();
-
       return bTime - aTime;
     });
 }
@@ -605,13 +608,8 @@ export async function getPublishedContent(
     if (!normalized) return [];
 
     items = items.filter((item) => {
-      const itemModules = normalizeStringArray(
-        item.data.detectedModules
-      );
-
-      const primaryModule = normalizeModule(
-        item.data.classification?.module
-      );
+      const itemModules = normalizeStringArray(item.data.detectedModules);
+      const primaryModule = normalizeModule(item.data.module);
 
       return (
         primaryModule === normalized ||
@@ -630,6 +628,7 @@ export async function updateAdminClassification(
     module: string;
     level: string;
     yokdilField?: string | null;
+    confirmedBy?: string;
   }
 ): Promise<void> {
   if (!contentId.trim()) {
@@ -639,6 +638,7 @@ export async function updateAdminClassification(
   const module = normalizeModule(input.module);
   const examId = normalizeExam(input.examId);
   const level = normalizeLevel(input.level);
+
   const yokdilField =
     examId === "YOKDIL"
       ? normalizeYokdilField(input.yokdilField)
@@ -646,12 +646,14 @@ export async function updateAdminClassification(
 
   if (!module || !examId || level === "UNKNOWN") {
     throw new Error(
-      "Sınav, modül ve CEFR seviyesi birlikte seçilmelidir."
+      "Sınav, modül ve CEFR seviyesi ayrı ayrı seçilmelidir."
     );
   }
 
   if (examId === "YOKDIL" && !yokdilField) {
-    throw new Error("YÖKDİL içeriği için alan seçilmelidir.");
+    throw new Error(
+      "YÖKDİL içeriği için Fen, Sağlık veya Sosyal alanı seçilmelidir."
+    );
   }
 
   const contentRef = doc(db, CONTENT_COLLECTION, contentId);
@@ -663,29 +665,39 @@ export async function updateAdminClassification(
 
   const item = snapshot.data();
   const content = isRecord(item.content) ? { ...item.content } : {};
+
   const classification = isRecord(content.classification)
     ? { ...content.classification }
     : {};
 
-  const needsAdminConfirmation = false;
+  // Adminin kararı, AI önerisinden ayrı saklanır.
+  const confirmedAt = Date.now();
+
+  const adminClassification: AdminClassification = {
+    examId,
+    module,
+    level,
+    yokdilField,
+    confirmed: true,
+    confirmedBy: input.confirmedBy?.trim() || "admin",
+    confirmedAt,
+  };
 
   classification.examId = examId;
   classification.module = module;
   classification.level = level;
   classification.yokdilField = yokdilField;
-  classification.needsAdminConfirmation = needsAdminConfirmation;
+  classification.needsAdminConfirmation = false;
 
-  const detectedModules = Array.isArray(content.detectedModules)
-    ? content.detectedModules.filter(
-        (value: unknown): value is string => typeof value === "string"
-      )
-    : [];
-
-  if (!detectedModules.includes(module)) {
-    detectedModules.unshift(module);
-  }
-
+  content.level = level;
+  content.examId = examId;
+  content.module = module;
+  content.yokdilField = yokdilField;
   content.classification = classification;
+
+  // Tek modülün içeriğini bu sınıflandırmaya bağla.
+  // Farklı sınavlar için ayrı contentItems oluşturulur.
+  const detectedModules = [module];
   content.detectedModules = detectedModules;
 
   await updateDoc(contentRef, {
@@ -695,12 +707,10 @@ export async function updateAdminClassification(
     yokdilField,
     detectedModules,
     content,
-    "aiAnalysis.suggestedModule": module,
-    "aiAnalysis.suggestedExam": examId,
-    "aiAnalysis.suggestedLevel": level,
-    "aiAnalysis.suggestedYokdilField": yokdilField,
-    "aiAnalysis.needsAdminConfirmation": needsAdminConfirmation,
-    updatedAt: Date.now(),
+    adminClassification,
+
+    // aiAnalysis.suggested... alanlarına dokunmuyoruz.
+    updatedAt: confirmedAt,
   });
 }
 
@@ -739,36 +749,72 @@ export async function publishAdminContent(
   const item = snapshot.data();
 
   if (item.status !== "APPROVED") {
-    throw new Error(
-      "İçerik önce yönetici tarafından onaylanmalıdır."
-    );
+    throw new Error("İçerik önce yönetici tarafından onaylanmalıdır.");
   }
 
+  const adminClassification = item.adminClassification;
+
   if (
-    !normalizeModule(item.module) ||
-    !normalizeExam(item.examId) ||
-    normalizeLevel(item.level) === "UNKNOWN"
+    !isRecord(adminClassification) ||
+    adminClassification.confirmed !== true
   ) {
     throw new Error(
-      "İçeriğin modül, sınav ve seviye bilgileri kontrol edilmeden yayınlanamaz."
+      "İçerik yayınlanmadan önce yönetici sınav, modül ve seviyeyi kaydetmelidir."
+    );
+  }
+
+  const module = normalizeModule(adminClassification.module);
+  const examId = normalizeExam(adminClassification.examId);
+  const level = normalizeLevel(adminClassification.level);
+
+  const yokdilField =
+    examId === "YOKDIL"
+      ? normalizeYokdilField(adminClassification.yokdilField)
+      : null;
+
+  if (!module || !examId || level === "UNKNOWN") {
+    throw new Error(
+      "Yöneticinin seçtiği sınav, modül ve seviye bilgileri geçersiz."
+    );
+  }
+
+  if (examId === "YOKDIL" && !yokdilField) {
+    throw new Error(
+      "YÖKDİL içeriği yayınlanmadan önce Fen, Sağlık veya Sosyal alanı seçilmelidir."
     );
   }
 
   if (
-    item.module === "VOCABULARY" &&
+    module === "VOCABULARY" &&
     (
       !Array.isArray(item.content?.vocabulary) ||
       item.content.vocabulary.length === 0
     )
   ) {
-    throw new Error(
-      "Kelime listesinde yayınlanacak kelime bulunamadı."
-    );
+    throw new Error("Kelime listesinde yayınlanacak kelime bulunamadı.");
   }
 
   const now = Date.now();
 
   await updateDoc(contentRef, {
+    // Yayın anında adminin onayladığı sınıflandırma esas alınır.
+    module,
+    examId,
+    level,
+    yokdilField,
+    detectedModules: [module],
+
+    "content.module": module,
+    "content.examId": examId,
+    "content.level": level,
+    "content.yokdilField": yokdilField,
+    "content.detectedModules": [module],
+    "content.classification.module": module,
+    "content.classification.examId": examId,
+    "content.classification.level": level,
+    "content.classification.yokdilField": yokdilField,
+    "content.classification.needsAdminConfirmation": false,
+
     status: "PUBLISHED",
     publishedAt: now,
     isActive: true,
@@ -816,6 +862,11 @@ export async function deleteAdminContent(
   await deleteDoc(doc(db, CONTENT_COLLECTION, contentId));
 }
 
+/**
+ * Ses dosyasını Firebase'e kaydeder.
+ * Burada örnek/demonstrasyon transcript veya soru üretilmez.
+ * İçerik yönetici tarafından gerçek metin ve sorularla tamamlanmalıdır.
+ */
 export async function saveListeningContent(
   audioUrl: string,
   storagePath: string,
@@ -833,102 +884,77 @@ export async function saveListeningContent(
   const now = Date.now();
   const contentRef = doc(collection(db, CONTENT_COLLECTION));
 
-  const transcript =
-    "Many people find it difficult to balance their work and personal lives. " +
-    "Sarah used to work late every evening. She often felt tired and had little time for her family. " +
-    "Last month, she decided to make some changes. She now finishes work at five o'clock and goes for a walk every day. " +
-    "She also avoids checking work emails at night. After these changes, Sarah feels healthier and more relaxed. " +
-    "She believes that taking breaks can improve both happiness and productivity.";
-
-  const questions = [
-    {
-      id: "b1-listening-q1",
-      question: "Why did Sarah decide to change her routine?",
-      options: [
-        "She wanted to earn more money.",
-        "She felt tired and had little time for her family.",
-        "She wanted to change her job.",
-        "She wanted to travel."
-      ],
-      correctAnswer: 1,
-      explanation: "Sarah felt tired and had little time for her family."
-    },
-    {
-      id: "b1-listening-q2",
-      question: "What does Sarah do after work?",
-      options: [
-        "She checks her emails.",
-        "She watches television.",
-        "She goes for a walk.",
-        "She studies at the office."
-      ],
-      correctAnswer: 2,
-      explanation: "She finishes work at five and goes for a walk."
-    },
-    {
-      id: "b1-listening-q3",
-      question: "What does Sarah believe about taking breaks?",
-      options: [
-        "They reduce productivity.",
-        "They are a waste of time.",
-        "They improve happiness and productivity.",
-        "They make people tired."
-      ],
-      correctAnswer: 2,
-      explanation: "She believes breaks improve happiness and productivity."
-    }
-  ];
+  const title = fileName.replace(/\.[^/.]+$/, "");
 
   const item = {
     id: contentRef.id,
-    title: "A Healthy Work-Life Balance",
-    description: "B1 level English listening exercise.",
+    title,
+    description: "Yönetici tarafından sınıflandırılmayı bekleyen dinleme içeriği.",
     module: "LISTENING",
     detectedModules: ["LISTENING"],
     examId: "GENERAL",
-    level: "B1",
+    level: "UNKNOWN",
     yokdilField: null,
     language: "en",
+
     content: {
-      title: "A Healthy Work-Life Balance",
-      summary: "A B1 listening exercise about work-life balance.",
+      title,
+      summary: "",
+      level: "UNKNOWN",
+      examId: "GENERAL",
+      module: "LISTENING",
+      classification: {
+        level: "UNKNOWN",
+        examId: "GENERAL",
+        module: "LISTENING",
+        yokdilField: null,
+        needsAdminConfirmation: true,
+      },
       listening: [
         {
-          id: "b1-work-life-balance",
-          title: "A Healthy Work-Life Balance",
+          id: contentRef.id,
+          title,
           audioUrl,
-          transcript,
-          questions
-        }
-      ]
+          transcript: "",
+          questions: [],
+        },
+      ],
     },
+
+    adminClassification: null,
+
     status: "PENDING_REVIEW" as AdminContentStatus,
+
     source: {
       type: "AUDIO",
       fileName,
       originalFileName: fileName,
-      storagePath
+      storagePath,
     },
+
     aiAnalysis: {
       analyzed: false,
-      confidence: 1,
+      confidence: null,
       suggestedModule: "LISTENING",
-      suggestedExam: "GENERAL",
-      suggestedLevel: "B1",
-      needsAdminConfirmation: false,
-      analyzedAt: now
+      suggestedExam: null,
+      suggestedLevel: null,
+      suggestedYokdilField: null,
+      needsAdminConfirmation: true,
+      analyzedAt: now,
     },
+
     review: {
       reviewedBy: null,
       reviewedAt: null,
-      adminNotes: ""
+      adminNotes: "",
     },
-    tags: ["B1", "LISTENING", "WORK-LIFE-BALANCE"],
+
+    tags: [],
     createdBy,
     createdAt: now,
     updatedAt: now,
     version: 1,
-    isActive: false
+    isActive: false,
   };
 
   await setDoc(contentRef, item);
